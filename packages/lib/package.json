@@ -1,6 +1,6 @@
 {
   "name": "@c-noblet/pi-lib",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "private": true,
   "type": "module",
   "description": "Shared helpers for the pi-plugins packages (env loader, loads PI_CODING_AGENT_DIR/.env). Not an extension."

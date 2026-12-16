@@ -1,6 +1,6 @@
 {
   "name": "@c-noblet/pi-home-markdown",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Renders a Markdown file or URL as the pi startup header.",
   "keywords": [
     "pi-package"

@@ -1,6 +1,6 @@
 {
   "name": "@c-noblet/pi-interactive-subagents",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Interactive subagents for pi - spawn, orchestrate, and manage sub-agent sessions as `pi --mode rpc` child processes",
   "keywords": [
     "pi-package"
