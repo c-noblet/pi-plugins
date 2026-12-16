@@ -10,7 +10,6 @@ Extensions for the [pi](https://pi.dev) coding agent, kept in one monorepo. Each
 | `guidance-injection` | Injects the nearest guidance file by file depth |
 | `home-markdown` | Renders a Markdown file as the startup header |
 | `pi-pull` | `/pull` command: installs a pi config release from a GitHub repo (`PI_REPO`) |
-| `handsfree` | Local voice in and out |
 | `pi-study` | Live tutor with spaced-repetition mastery tracking |
 | `review-findings` | `review_findings` tool with a diff review UI |
 | `browser` | Headless Playwright browser tools |
@@ -36,8 +35,7 @@ This loads every extension. To load only some, use the object form in `~/.pi/age
       "source": "git:github.com/c-noblet/pi-plugins",
       "extensions": [
         "packages/context-guard/index.ts",
-        "packages/browser/index.ts",
-        "!packages/handsfree/index.ts"
+        "packages/browser/index.ts"
       ]
     }
   ]

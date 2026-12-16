@@ -19,7 +19,6 @@
       "packages/claude-usage/index.ts",
       "packages/context-guard/index.ts",
       "packages/parked-questions/index.ts",
-      "packages/handsfree/index.ts",
       "packages/review-findings/index.ts",
       "packages/browser/index.ts",
       "packages/pi-study/src/extension/index.ts",
