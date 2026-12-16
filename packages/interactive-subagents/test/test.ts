@@ -1264,6 +1264,31 @@ describe("subagent discovery", () => {
       });
     });
 
+    it("discoverProviderExtensionPath accepts object entries in settings.packages", () => {
+      withTempDir((agentDir) => {
+        const pkgDir = join(agentDir, "npm", "node_modules", "@scope", "pi-claude-code-auth");
+        mkdirSync(join(pkgDir, "src"), { recursive: true });
+        writeFileSync(
+          join(agentDir, "settings.json"),
+          JSON.stringify({
+            packages: [
+              { source: "git:github.com/example/pi-plugins@v1", extensions: ["packages/a/index.ts"] },
+              { source: "npm:@scope/pi-claude-code-auth" },
+              { extensions: [] },
+              42,
+            ],
+          }),
+        );
+        writeFileSync(
+          join(pkgDir, "package.json"),
+          JSON.stringify({ name: "@scope/pi-claude-code-auth", pi: { extensions: ["./src/index.ts"] } }),
+        );
+        writeFileSync(join(pkgDir, "src", "index.ts"), "export default function(){}");
+
+        assert.equal(testApi.discoverProviderExtensionPath("claude-code", agentDir), join(pkgDir, "src", "index.ts"));
+      });
+    });
+
     it("readDefaultProviderId reads settings.json's defaultProvider", () => {
       withTempDir((agentDir) => {
         writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ defaultProvider: "claude-code" }));

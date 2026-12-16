@@ -332,10 +332,16 @@ function discoverProviderExtensionPath(providerId: string, agentDir: string): st
   const settingsPath = join(agentDir, "settings.json");
   if (!existsSync(settingsPath)) return undefined;
 
+  // An entry is either a source string or an object `{ source, extensions, ... }` (filtered package).
   let packages: string[];
   try {
     const settings = JSON.parse(readFileSync(settingsPath, "utf8"));
-    packages = Array.isArray(settings?.packages) ? settings.packages : [];
+    const entries: unknown[] = Array.isArray(settings?.packages) ? settings.packages : [];
+    packages = entries.flatMap((entry) => {
+      if (typeof entry === "string") return [entry];
+      const source = (entry as { source?: unknown } | null)?.source;
+      return typeof source === "string" ? [source] : [];
+    });
   } catch {
     return undefined;
   }
