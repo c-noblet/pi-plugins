@@ -1,0 +1,30 @@
+Review Golden pure-deletion
+1 to decide · 0 to skim · 0 auto · ~2 min left
+──────────────────────────────────────────────────
+Review (1)
+To decide (1)
+› ○ HIGH  G1 src/a.ts:10
+  ▶ Submit batch 0/1
+──────────────────────────────────────────────────
+ ○ G1  FINDING · problem found  HIGH
+ src/a.ts:10-12                          1-12/14 ▼
+
+ Overview
+ │ **Ce qui change** : pure-deletion
+ │ ```diff
+ │ @@ -4,3 +3,0 @@
+ │ -removeMe();
+ │ -andMe();
+ │ -andMeToo();
+ │ ```
+
+ Risk
+ │ Can break callers.
+
+──────────────────────────────────────────────────
+ ‹  Comment on MR     Fix     Edit then fix
+    Comment + fix     Ignore     Investigate  ›
+──────────────────────────────────────────────────
+✓0 ○1  ←→ action · Enter confirm · ↑↓ item · n
+note · z fold · X ignore auto · m more · s submit
+· Esc

@@ -1,0 +1,24 @@
+{
+  "name": "@c-noblet/pi-interactive-subagents",
+  "version": "0.0.1",
+  "description": "Interactive subagents for pi - spawn, orchestrate, and manage sub-agent sessions as `pi --mode rpc` child processes",
+  "keywords": [
+    "pi-package"
+  ],
+  "license": "MIT",
+  "private": false,
+  "type": "module",
+  "scripts": {
+    "test": "node --import ./test/setup.mjs --test test/test.ts test/rpc.test.ts test/human-input.test.ts test/nested.test.ts test/auto-answer.test.ts test/proxy.test.ts test/peek.test.ts test/real-tools.test.ts test/stale.test.ts"
+  },
+  "peerDependencies": {
+    "@mariozechner/pi-coding-agent": "*",
+    "@mariozechner/pi-tui": "*",
+    "@sinclair/typebox": "*"
+  },
+  "pi": {
+    "extensions": [
+      "./pi-extension/subagents/index.ts"
+    ]
+  }
+}

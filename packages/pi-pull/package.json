@@ -1,0 +1,21 @@
+{
+  "name": "@c-noblet/pi-pull",
+  "version": "0.0.1",
+  "description": "/pull command: installs a pi config release from a GitHub repo (set PI_REPO).",
+  "keywords": [
+    "pi-package"
+  ],
+  "license": "MIT",
+  "private": false,
+  "type": "module",
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "typebox": "*"
+  },
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  }
+}

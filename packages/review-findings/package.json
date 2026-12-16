@@ -1,0 +1,25 @@
+{
+  "name": "@c-noblet/pi-review-findings",
+  "version": "0.0.1",
+  "description": "pi extension: native review_findings tool (findings list + forge-style diff, keep/reject/edit/note, batch submit)",
+  "keywords": [
+    "pi-package"
+  ],
+  "license": "MIT",
+  "private": false,
+  "type": "module",
+  "scripts": {
+    "test": "node --test 'test/*.test.ts'",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "typebox": "*"
+  },
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  }
+}

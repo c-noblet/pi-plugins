@@ -1,0 +1,37 @@
+{
+  "name": "pi-plugins",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "test": "node scripts/test-all.mjs"
+  },
+  "pi": {
+    "extensions": [
+      "packages/auto-session-name/index.ts",
+      "packages/guidance-injection/index.ts",
+      "packages/home-markdown/index.ts",
+      "packages/pi-pull/index.ts",
+      "packages/claude-usage/index.ts",
+      "packages/context-guard/index.ts",
+      "packages/parked-questions/index.ts",
+      "packages/handsfree/index.ts",
+      "packages/review-findings/index.ts",
+      "packages/browser/index.ts",
+      "packages/pi-study/src/extension/index.ts",
+      "packages/interactive-subagents/pi-extension/subagents/index.ts"
+    ]
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "^1.7.0",
+    "@earendil-works/pi-tui": "^1.7.0",
+    "@types/node": "^24.0.0",
+    "typebox": "^1.4.7",
+    "typescript": "^5.9.0",
+    "vitest": "^5.1.2"
+  }
+}

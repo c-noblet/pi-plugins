@@ -1,0 +1,21 @@
+{
+  "name": "@c-noblet/pi-context-guard",
+  "version": "0.0.1",
+  "description": "Warns once when the pi context grows past a token threshold.",
+  "keywords": [
+    "pi-package"
+  ],
+  "license": "MIT",
+  "private": false,
+  "type": "module",
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "typebox": "*"
+  },
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  }
+}

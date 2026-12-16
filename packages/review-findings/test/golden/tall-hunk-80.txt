@@ -1,0 +1,30 @@
+Review Golden tall-hunk
+1 to decide · 0 to skim · 0 auto · ~2 min left
+────────────────────────────────────────────────────────────────────────────────
+Review (1)
+To decide (1)
+› ○ HIGH  G1 src/a.ts:10
+  ▶ Submit batch 0/1
+────────────────────────────────────────────────────────────────────────────────
+ ○ G1  FINDING · problem found  HIGH
+ src/a.ts:10-12                                                        1-13/71 ▼
+
+ Overview
+ │ **Ce qui change** : tall-hunk
+ │ ```diff
+ │ @@ -1,60 +1,60 @@
+ │ +added line 1
+ │ +added line 2
+ │ +added line 3
+ │ +added line 4
+ │ +added line 5
+ │ +added line 6
+ │ +added line 7
+ │ +added line 8
+ │ +added line 9
+────────────────────────────────────────────────────────────────────────────────
+ ‹  Comment on MR     Fix     Edit then fix     Comment + fix     Ignore
+    Investigate  ›
+────────────────────────────────────────────────────────────────────────────────
+✓0 ○1  ←→ action · Enter confirm · ↑↓ item · e edit text · n note · z fold auto
+· X ignore all auto · m more sections · s submit · PgUp/PgDn scroll · Esc cancel
