@@ -1,6 +1,6 @@
 {
   "name": "@c-noblet/pi-review-findings",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "pi extension: native review_findings tool (findings list + forge-style diff, keep/reject/edit/note, batch submit)",
   "keywords": [
     "pi-package"

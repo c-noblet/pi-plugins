@@ -1,6 +1,6 @@
 {
   "name": "@c-noblet/pi-claude-usage",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Shows Claude subscription usage in pi, read from the Claude Code OAuth credentials.",
   "keywords": [
     "pi-package"

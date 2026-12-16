@@ -1,6 +1,6 @@
 {
   "name": "@c-noblet/pi-guidance-injection",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Injects the nearest AGENTS.md or CLAUDE.md by file depth when pi reads, edits or writes a file.",
   "keywords": [
     "pi-package"

@@ -12,7 +12,6 @@ Extensions for the [pi](https://pi.dev) coding agent, kept in one monorepo. Each
 | `pi-pull` | `/pull` command: installs a pi config release from a GitHub repo (`PI_REPO`) |
 | `pi-study` | Live tutor with spaced-repetition mastery tracking |
 | `review-findings` | `review_findings` tool with a diff review UI |
-| `browser` | Headless Playwright browser tools |
 | `claude-usage` | Claude subscription usage in the status bar |
 | `context-guard` | Warns when the context grows large |
 | `interactive-subagents` | Subagents as `pi --mode rpc` child processes (fork of HazAT's pi-interactive-subagents, MIT) |
@@ -35,7 +34,7 @@ This loads every extension. To load only some, use the object form in `~/.pi/age
       "source": "git:github.com/c-noblet/pi-plugins",
       "extensions": [
         "packages/context-guard/index.ts",
-        "packages/browser/index.ts"
+        "packages/parked-questions/index.ts"
       ]
     }
   ]

@@ -1,6 +1,6 @@
 {
   "name": "@c-noblet/pi-context-guard",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Warns once when the pi context grows past a token threshold.",
   "keywords": [
     "pi-package"
