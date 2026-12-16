@@ -6,10 +6,15 @@ import { join } from "node:path";
 const LOG_FILE = join(homedir(), ".pi", "agent", "review-findings.log");
 
 export function debugLog(event: string, detail?: unknown): void {
-	try {
-		const extra = detail instanceof Error ? ` ${detail.stack ?? detail.message}` : detail === undefined ? "" : ` ${JSON.stringify(detail)}`;
-		appendFileSync(LOG_FILE, `${new Date().toISOString()} ${event}${extra}\n`);
-	} catch {
-		// diagnostics must never break the tool
-	}
+  try {
+    const extra =
+      detail instanceof Error
+        ? ` ${detail.stack ?? detail.message}`
+        : detail === undefined
+          ? ""
+          : ` ${JSON.stringify(detail)}`;
+    appendFileSync(LOG_FILE, `${new Date().toISOString()} ${event}${extra}\n`);
+  } catch {
+    // diagnostics must never break the tool
+  }
 }

@@ -1,8 +1,19 @@
+import type { PushResult, StateRepo } from "../state/state-repo.js";
+
 import { cleanMisconception, ratingFor, type Judgement, type Rating, type ReviewEvent } from "../core/mastery.js";
 import { isClean, loopStatus, type LoopAnswer, type LoopStatus } from "../core/notion-loop.js";
-import { chooseSubject, dueReviews, lastUsedSubjectId, nextNotion, stageToExpand, type DueReview, type Notion, type NotionKind, type Stage } from "../core/session.js";
+import {
+  chooseSubject,
+  dueReviews,
+  lastUsedSubjectId,
+  nextNotion,
+  stageToExpand,
+  type DueReview,
+  type Notion,
+  type NotionKind,
+  type Stage,
+} from "../core/session.js";
 import { expandStage, insertPrerequisite, type NotionDraft, type PathEditResult } from "./path-edit.js";
-import type { PushResult, StateRepo } from "../state/state-repo.js";
 
 /** Due Reviews asked before the first new Notion. */
 export const WARMUP_REVIEWS = 2;
@@ -87,12 +98,28 @@ export interface CloseFacts {
 export type SubjectPicker = (choices: readonly string[]) => Promise<string | undefined>;
 
 export type TeachingOffer =
-  | { readonly status: "teach"; readonly subjectId: string; readonly notion: Notion; readonly kind: NotionKind; readonly webCheck: WebCheck; readonly testOut: boolean }
-  | { readonly status: "expand-stage"; readonly subjectId: string; readonly stageId: string; readonly stageTitle: string; readonly objective: string }
+  | {
+      readonly status: "teach";
+      readonly subjectId: string;
+      readonly notion: Notion;
+      readonly kind: NotionKind;
+      readonly webCheck: WebCheck;
+      readonly testOut: boolean;
+    }
+  | {
+      readonly status: "expand-stage";
+      readonly subjectId: string;
+      readonly stageId: string;
+      readonly stageTitle: string;
+      readonly objective: string;
+    }
   | { readonly status: "stay-in-reviews"; readonly reason: "no-web" | "nothing-to-teach" };
 
 /** A sync that throws (a merge that cannot be settled, for instance) becomes a warning: the Session runs on local state. */
-async function pullOrWarn(repo: StateRepo, now: Date): Promise<Pick<SessionStart, "offline" | "noRemote" | "mergeWarnings">> {
+async function pullOrWarn(
+  repo: StateRepo,
+  now: Date,
+): Promise<Pick<SessionStart, "offline" | "noRemote" | "mergeWarnings">> {
   try {
     const pulled = await repo.pull(now);
 
@@ -104,7 +131,11 @@ async function pullOrWarn(repo: StateRepo, now: Date): Promise<Pick<SessionStart
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
 
-    return { offline: true, noRemote: false, mergeWarnings: [`La synchronisation a échoué, la Session utilise les données locales : ${reason}`] };
+    return {
+      offline: true,
+      noRemote: false,
+      mergeWarnings: [`La synchronisation a échoué, la Session utilise les données locales : ${reason}`],
+    };
   }
 }
 
@@ -128,7 +159,16 @@ export class ReviewSession {
   /** The Review handed out and not graded yet. */
   private chosen: DueReview | undefined;
   private hintCount = 0;
-  private teaching: { readonly subjectId: string; readonly notion: Notion; lessonShown: boolean; readonly testOut: boolean; readonly answers: LoopAnswer[]; misconception?: string } | undefined;
+  private teaching:
+    | {
+        readonly subjectId: string;
+        readonly notion: Notion;
+        lessonShown: boolean;
+        readonly testOut: boolean;
+        readonly answers: LoopAnswer[];
+        misconception?: string;
+      }
+    | undefined;
   /** Known or Good Notions in a row in this Session, and whether the last Notion was marked known. */
   private cleanNotions = 0;
   private lastKnown = false;
@@ -139,7 +179,8 @@ export class ReviewSession {
   private expected: string | undefined;
   /** Unrated Questions still to ask: follow-ups come right away, Retests when nothing else is left. */
   private followUps: UnratedQuestion[] = [];
-  private retests: { readonly question: UnratedQuestion; readonly loopsAt: number; readonly questionsAt: number }[] = [];
+  private retests: { readonly question: UnratedQuestion; readonly loopsAt: number; readonly questionsAt: number }[] =
+    [];
   /** Notion loops finished and Questions graded so far: how a Retest knows enough has happened since its miss. */
   private loopsDone = 0;
   private questionsDone = 0;
@@ -147,7 +188,6 @@ export class ReviewSession {
   private unrated: UnratedQuestion | undefined;
   private readonly learned: string[] = [];
   private readonly fragile = new Map<string, string>();
-  private lastGraded: { readonly subjectId: string; readonly event: ReviewEvent } | undefined;
 
   private constructor(
     private readonly repo: StateRepo,
@@ -223,7 +263,9 @@ export class ReviewSession {
     if (followUp !== undefined) {
       return this.unratedStep(followUp);
     }
-    const eligible = this.retests.findIndex((item) => this.loopsDone > item.loopsAt || this.questionsDone - item.questionsAt >= RETEST_AFTER_QUESTIONS);
+    const eligible = this.retests.findIndex(
+      (item) => this.loopsDone > item.loopsAt || this.questionsDone - item.questionsAt >= RETEST_AFTER_QUESTIONS,
+    );
     if (eligible >= 0) {
       const [item] = this.retests.splice(eligible, 1);
       if (item !== undefined) {
@@ -256,17 +298,31 @@ export class ReviewSession {
   }
 
   /** Queues the Notion of a loop for a Retest when it ended Hard or Again, or needed a Hint. */
-  private queueRetest(subjectId: string, notion: Notion, rating: Rating, hints: number, misconception: string | undefined): void {
+  private queueRetest(
+    subjectId: string,
+    notion: Notion,
+    rating: Rating,
+    hints: number,
+    misconception: string | undefined,
+  ): void {
     if (rating === "good" && hints === 0) {
       return;
     }
-    const question: UnratedQuestion = { purpose: "retest", subjectId, notion, ...(misconception === undefined ? {} : { misconception }) };
+    const question: UnratedQuestion = {
+      purpose: "retest",
+      subjectId,
+      notion,
+      ...(misconception === undefined ? {} : { misconception }),
+    };
     this.retests.push({ question, loopsAt: this.loopsDone, questionsAt: this.questionsDone });
   }
 
   /** Hands out a Due Review, from another Stage than the Notion just taught when possible, and puts it at the head of the queue. */
   private startReview(): NextStep {
-    const index = Math.max(0, this.queue.findIndex((review) => review.stageId !== this.lastStageId));
+    const index = Math.max(
+      0,
+      this.queue.findIndex((review) => review.stageId !== this.lastStageId),
+    );
     const [review] = this.queue.splice(index, 1);
     if (review === undefined) {
       return { status: "nothing-left", reason: "nothing-to-teach" };
@@ -289,7 +345,13 @@ export class ReviewSession {
     }
     const toExpand = stageToExpand(subject);
     if (toExpand !== undefined) {
-      return { status: "expand-stage", subjectId: subject.id, stageId: toExpand.id, stageTitle: toExpand.title, objective: toExpand.objective };
+      return {
+        status: "expand-stage",
+        subjectId: subject.id,
+        stageId: toExpand.id,
+        stageTitle: toExpand.title,
+        objective: toExpand.objective,
+      };
     }
     const webCheck = this.webChecks.get(notion.id) ?? "unknown";
     if (webCheck === "unavailable") {
@@ -298,7 +360,9 @@ export class ReviewSession {
     const firstOfStage = subject.stages.some((stage) => stage.notions[0]?.id === notion.id);
     const testOut = firstOfStage || this.lastKnown || this.cleanNotions >= KNOWN_STREAK_FOR_TEST_OUT;
     this.teaching = { subjectId: subject.id, notion, lessonShown: false, testOut, answers: [] };
-    this.lastStageId = subject.stages.find((stage) => stage.notions.some((candidate) => candidate.id === notion.id))?.id;
+    this.lastStageId = subject.stages.find((stage) =>
+      stage.notions.some((candidate) => candidate.id === notion.id),
+    )?.id;
 
     return { status: "teach", subjectId: subject.id, notion, kind: notion.kind, webCheck, testOut };
   }
@@ -329,7 +393,13 @@ export class ReviewSession {
 
   /** Why the Question of a new Notion cannot be asked yet, or undefined when it can (Reviews never need a lesson). */
   askRefusal(): string | undefined {
-    if (this.chosen !== undefined || this.unrated !== undefined || this.teaching === undefined || this.teaching.lessonShown || this.inTestOut()) {
+    if (
+      this.chosen !== undefined ||
+      this.unrated !== undefined ||
+      this.teaching === undefined ||
+      this.teaching.lessonShown ||
+      this.inTestOut()
+    ) {
       return undefined;
     }
 
@@ -338,7 +408,12 @@ export class ReviewSession {
 
   /** True while the Test-out Question of the taught Notion may be asked or is open: no lesson shown, no graded answer yet. */
   private inTestOut(): boolean {
-    return this.teaching !== undefined && this.teaching.testOut && !this.teaching.lessonShown && this.teaching.answers.length === 0;
+    return (
+      this.teaching !== undefined &&
+      this.teaching.testOut &&
+      !this.teaching.lessonShown &&
+      this.teaching.answers.length === 0
+    );
   }
 
   /**
@@ -418,7 +493,9 @@ export class ReviewSession {
       throw new Error(refusal);
     }
     if (this.answered?.subjectId !== answer.subjectId || this.answered.notionId !== answer.notionId) {
-      throw new Error(`The learner has not answered ${answer.notionId} in ${answer.subjectId}: it is not the open Question`);
+      throw new Error(
+        `The learner has not answered ${answer.notionId} in ${answer.subjectId}: it is not the open Question`,
+      );
     }
   }
 
@@ -449,7 +526,9 @@ export class ReviewSession {
   }
 
   /** Judges a Retest or follow-up answer. Nothing is written: no Rating, no event, no FSRS review. */
-  gradeUnrated(answer: GradedAnswer): { readonly purpose: UnratedQuestion["purpose"]; readonly held: boolean } | undefined {
+  gradeUnrated(
+    answer: GradedAnswer,
+  ): { readonly purpose: UnratedQuestion["purpose"]; readonly held: boolean } | undefined {
     this.requireOpenQuestion(answer);
     const question = this.unrated;
     if (question === undefined || !this.isUnrated(answer.subjectId, answer.notionId)) {
@@ -503,10 +582,14 @@ export class ReviewSession {
     await this.repo.recordAnswer(answer.subjectId, event);
     const [asked] = this.queue.splice(index, 1);
     this.chosen = undefined;
-    this.lastGraded = { subjectId: answer.subjectId, event };
     this.closeQuestion();
     if (rating === "again" && asked !== undefined) {
-      this.followUps.push({ purpose: "follow-up", subjectId: asked.subjectId, notion: asked.notion, ...(event.misconception === undefined ? {} : { misconception: event.misconception }) });
+      this.followUps.push({
+        purpose: "follow-up",
+        subjectId: asked.subjectId,
+        notion: asked.notion,
+        ...(event.misconception === undefined ? {} : { misconception: event.misconception }),
+      });
     }
 
     return rating;
@@ -523,7 +606,11 @@ export class ReviewSession {
     if (teaching === undefined || !this.isTaught(answer.subjectId, answer.notionId)) {
       throw new Error(`${answer.notionId} in ${answer.subjectId} is not the taught Notion of this Session`);
     }
-    if (answer.judgement !== "ambiguous" && this.inTestOut() && isClean({ judgement: answer.judgement, hintCount: this.hintCount })) {
+    if (
+      answer.judgement !== "ambiguous" &&
+      this.inTestOut() &&
+      isClean({ judgement: answer.judgement, hintCount: this.hintCount })
+    ) {
       return this.markKnown(teaching, answer);
     }
     if (answer.judgement !== "ambiguous") {
@@ -549,7 +636,6 @@ export class ReviewSession {
     };
     await this.repo.recordAnswer(teaching.subjectId, event);
     this.teaching = undefined;
-    this.lastGraded = { subjectId: teaching.subjectId, event };
     this.cleanNotions = status.rating === "good" ? this.cleanNotions + 1 : 0;
     this.lastKnown = false;
     this.loopsDone += 1;
@@ -579,7 +665,6 @@ export class ReviewSession {
     };
     await this.repo.recordAnswer(teaching.subjectId, event);
     this.teaching = undefined;
-    this.lastGraded = { subjectId: teaching.subjectId, event };
     this.cleanNotions += 1;
     this.lastKnown = true;
     this.loopsDone += 1;
@@ -591,7 +676,9 @@ export class ReviewSession {
   /** Answers rated Again in a row on a Notion (failed loops, failed Reviews), read from its history. */
   private async failedLoops(subjectId: string, notionId: string): Promise<number> {
     const subject = (await this.repo.loadSubjects()).find((s) => s.id === subjectId);
-    const history = [...(subject?.histories[notionId] ?? [])].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+    const history = [...(subject?.histories[notionId] ?? [])].sort(
+      (a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp),
+    );
     let failures = 0;
     for (const event of history.reverse()) {
       if (event.rating !== "again") {
@@ -607,7 +694,11 @@ export class ReviewSession {
   async closeFacts(): Promise<CloseFacts> {
     const next = await this.notionToVerify();
 
-    return { learned: [...this.learned], stillFragile: [...this.fragile.values()], ...(next === undefined ? {} : { nextNotion: next.notion.title }) };
+    return {
+      learned: [...this.learned],
+      stillFragile: [...this.fragile.values()],
+      ...(next === undefined ? {} : { nextNotion: next.notion.title }),
+    };
   }
 
   async end(): Promise<PushResult> {

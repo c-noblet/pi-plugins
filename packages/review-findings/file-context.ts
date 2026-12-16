@@ -4,9 +4,9 @@ import { pathToFileURL } from "node:url";
 
 /** Absolute path of `file` when it lies inside `root` (the agent chooses `file`: nothing outside the checkout is read). */
 export function resolveInside(root: string, file: string): string | undefined {
-	const absolute = resolve(root, file);
-	const rel = relative(resolve(root), absolute);
-	return rel === "" || rel.startsWith("..") || isAbsolute(rel) ? undefined : absolute;
+  const absolute = resolve(root, file);
+  const rel = relative(resolve(root), absolute);
+  return rel === "" || rel.startsWith("..") || isAbsolute(rel) ? undefined : absolute;
 }
 
 /**
@@ -15,10 +15,10 @@ export function resolveInside(root: string, file: string): string | undefined {
  * percent-encoded (so no control character or escape can end the OSC 8 sequence early); the `:line` suffix is not.
  */
 export function fileLinkUrl(absolutePath: string, line: number): string {
-	return `${pathToFileURL(absolutePath).href}:${Math.max(1, Math.floor(line))}`;
+  return `${pathToFileURL(absolutePath).href}:${Math.max(1, Math.floor(line))}`;
 }
 
 /** OSC 8 hyperlink around `text`. Terminals without OSC 8 support ignore the sequences. */
 export function osc8(text: string, url: string): string {
-	return `\u001b]8;;${url}\u001b\\${text}\u001b]8;;\u001b\\`;
+  return `\u001b]8;;${url}\u001b\\${text}\u001b]8;;\u001b\\`;
 }

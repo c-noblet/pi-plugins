@@ -1,9 +1,11 @@
 import { appendFile, mkdir, readdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+
 import type { ReviewEvent } from "../core/mastery.js";
+import type { Git } from "./git.js";
+
 import { mergeHistories, parseLog, serializeLog } from "../core/review-log.js";
 import { isNotionKind, isSingleLine, type Notion, type Stage, type Subject } from "../core/session.js";
-import type { Git } from "./git.js";
 
 /** Stale when the last successful pull is older than this. Tunable. */
 export const STALE_AFTER_MS = 12 * 60 * 60 * 1000;
@@ -22,7 +24,9 @@ export type PullResult =
   | { readonly status: "pulled"; readonly warnings: readonly string[] }
   | { readonly status: "offline"; readonly reason: OfflineReason };
 
-export type PushResult = { readonly status: "pushed" } | { readonly status: "deferred"; readonly reason: OfflineReason };
+export type PushResult =
+  | { readonly status: "pushed" }
+  | { readonly status: "deferred"; readonly reason: OfflineReason };
 
 /** "no-remote": nothing is configured yet. "unreachable": the server did not answer. */
 export type OfflineReason = "no-remote" | "unreachable";
@@ -80,7 +84,8 @@ function serializePath(stages: readonly Stage[]): string {
 
 function serializeStage(stage: Stage): string {
   const notions = stage.notions.map((notion) => {
-    const requires = notion.requires !== undefined && notion.requires.length > 0 ? ` requires ${notion.requires.join(",")}` : "";
+    const requires =
+      notion.requires !== undefined && notion.requires.length > 0 ? ` requires ${notion.requires.join(",")}` : "";
 
     return `- ${notion.id} [${notion.kind}]${requires}: ${notion.title}\n`;
   });
@@ -332,7 +337,13 @@ export class StateRepo {
 
   /** Merges the remote branch; returns one warning per Path file whose conflict was settled by recency. */
   private async mergeRemote(remoteRef: string): Promise<string[]> {
-    const merged = await this.git.run(this.dir, [...IDENTITY, "merge", "--no-edit", "--allow-unrelated-histories", remoteRef]);
+    const merged = await this.git.run(this.dir, [
+      ...IDENTITY,
+      "merge",
+      "--no-edit",
+      "--allow-unrelated-histories",
+      remoteRef,
+    ]);
     if (merged.ok) {
       return [];
     }
@@ -344,7 +355,9 @@ export class StateRepo {
         const side = await this.laterSide(file, remoteRef);
         await this.mustRun(["checkout", `--${side}`, "--", file]);
         await this.mustRun(["add", "--", file]);
-        warnings.push(`Conflict in ${file}: kept the ${side === "ours" ? "local" : "remote"} version, which is more recent.`);
+        warnings.push(
+          `Conflict in ${file}: kept the ${side === "ours" ? "local" : "remote"} version, which is more recent.`,
+        );
       }
       await this.mustRun([...IDENTITY, "commit", "--no-edit", "--quiet"]);
 

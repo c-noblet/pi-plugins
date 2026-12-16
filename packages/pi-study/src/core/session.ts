@@ -81,7 +81,13 @@ function dueIn(subject: Subject, now: Date): DueReview[] {
     const dueAt = dueDateOf(historyOf(subject, notion));
     if (dueAt !== undefined && dueAt.getTime() <= now.getTime()) {
       const misconception = misconceptionOf(historyOf(subject, notion));
-      reviews.push({ subjectId: subject.id, notion, stageId: stage.id, dueAt, ...(misconception === undefined ? {} : { misconception }) });
+      reviews.push({
+        subjectId: subject.id,
+        notion,
+        stageId: stage.id,
+        dueAt,
+        ...(misconception === undefined ? {} : { misconception }),
+      });
     }
   }
 

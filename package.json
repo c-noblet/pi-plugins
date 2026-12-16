@@ -8,7 +8,12 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "node scripts/test-all.mjs"
+    "test": "node scripts/test-all.mjs",
+    "lint": "oxlint --report-unused-disable-directives-severity=error",
+    "format": "oxfmt --check",
+    "format:fix": "oxfmt --write",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run lint && npm run format && npm run typecheck && npm test"
   },
   "pi": {
     "extensions": [
@@ -28,6 +33,8 @@
     "@earendil-works/pi-coding-agent": "^1.7.0",
     "@earendil-works/pi-tui": "^1.7.0",
     "@types/node": "^24.0.0",
+    "oxfmt": "0.53.0",
+    "oxlint": "1.68.0",
     "typebox": "^1.4.7",
     "typescript": "^5.9.0",
     "vitest": "^5.1.2"

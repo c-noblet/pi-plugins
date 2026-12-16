@@ -1,30 +1,49 @@
+import { type ExtensionAPI, type ExtensionContext, getMarkdownTheme } from "@earendil-works/pi-coding-agent";
+import { Text } from "@earendil-works/pi-tui";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type ExtensionAPI, type ExtensionContext, getMarkdownTheme } from "@earendil-works/pi-coding-agent";
-import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
+
 import type { Judgement, Rating } from "../core/mastery.js";
-import { NOTION_KINDS } from "../core/session.js";
 import type { PathEdit } from "../session/path-edit.js";
+
+import { CLEAN_STREAK_TO_MOVE_ON, MAX_LOOP_QUESTIONS } from "../core/notion-loop.js";
+import { NOTION_KINDS } from "../core/session.js";
+import {
+  MAX_INTAKE_ROUNDS,
+  MAX_STAGE_NOTIONS,
+  MAX_STAGES,
+  MIN_STAGE_NOTIONS,
+  MIN_STAGES,
+  NewSubject,
+} from "../session/new-subject.js";
 import { PathEditing } from "../session/path-editing.js";
 import { progressScreens } from "../session/progress.js";
-import { MAX_INTAKE_ROUNDS, MAX_STAGE_NOTIONS, MAX_STAGES, MIN_STAGE_NOTIONS, MIN_STAGES, NewSubject } from "../session/new-subject.js";
-import { CLEAN_STREAK_TO_MOVE_ON, MAX_LOOP_QUESTIONS } from "../core/notion-loop.js";
 import { MAX_HINTS, ReviewSession, type LoopResult } from "../session/review-session.js";
 import { systemGit } from "../state/git.js";
 import { StateRepo } from "../state/state-repo.js";
 import { AnswerBox, type AnswerOutcome, type BoxHeader } from "./answer-box.js";
-import { correctionBlock, FeedbackBlock, NOTHING, RATING_LABELS, summaryBlock, type ShownBlock } from "./feedback-block.js";
+import {
+  correctionBlock,
+  FeedbackBlock,
+  NOTHING,
+  RATING_LABELS,
+  summaryBlock,
+  type ShownBlock,
+} from "./feedback-block.js";
 import { LessonScreen, type LessonOutcome } from "./lesson-screen.js";
 
 const TUTOR_PROMPT = fileURLToPath(new URL("../../prompts/tutor.md", import.meta.url));
 const NEW_SUBJECT_PROMPT = fileURLToPath(new URL("../../prompts/new-subject.md", import.meta.url));
 const PATH_EDIT_PROMPT = fileURLToPath(new URL("../../prompts/path-edit.md", import.meta.url));
 const STATE_DIR_ENV = "PI_STUDY_STATE_DIR";
-const JUDGEMENTS = ["wrong", "incomplete", "correct", "precise", "ambiguous"] as const satisfies readonly (Judgement | "ambiguous")[];
+const JUDGEMENTS = ["wrong", "incomplete", "correct", "precise", "ambiguous"] as const satisfies readonly (
+  | Judgement
+  | "ambiguous"
+)[];
 
 interface StudyDetails {
   /** What the extension shows the learner itself: the correction after a grade, the close summary. */
@@ -62,7 +81,9 @@ function startNotices(session: ReviewSession): string[] {
   const { offline, noRemote, staleWarning, mergeWarnings } = session.start;
   const notices = [...mergeWarnings];
   if (staleWarning) {
-    notices.push("Données peut-être périmées : la dernière synchronisation date de plus de 12 h ou le serveur a du nouveau.");
+    notices.push(
+      "Données peut-être périmées : la dernière synchronisation date de plus de 12 h ou le serveur a du nouveau.",
+    );
   }
   if (noRemote) {
     notices.push("Aucun serveur de synchronisation n'est configuré : les données restent sur cet appareil.");
@@ -73,12 +94,18 @@ function startNotices(session: ReviewSession): string[] {
   return notices;
 }
 
-const HINT_STRENGTHS = ["redirect attention or name the pattern", "name the idea or outline the move, leaving the last step to the learner"];
+const HINT_STRENGTHS = [
+  "redirect attention or name the pattern",
+  "name the idea or outline the move, leaving the last step to the learner",
+];
 
 const FAILURES_BEFORE_PREREQUISITE = 2;
 
 function describeLoop(loop: LoopResult): string {
-  const failures = loop.failedLoops >= FAILURES_BEFORE_PREREQUISITE ? ` This Notion failed ${loop.failedLoops} loops in a row: you may call study_add_prerequisite before study_next.` : "";
+  const failures =
+    loop.failedLoops >= FAILURES_BEFORE_PREREQUISITE
+      ? ` This Notion failed ${loop.failedLoops} loops in a row: you may call study_add_prerequisite before study_next.`
+      : "";
   if (loop.known) {
     return "Test-out passed: the Notion is known, rated Good and recorded. Call study_next.";
   }
@@ -112,14 +139,18 @@ async function describeOutcome(session: ReviewSession, outcome: AnswerOutcome): 
     case "answer":
       session.receiveAnswer();
 
-      return { message: `Learner's answer:\n${outcome.text}\n\nExpected answer you wrote (judge against it):\n${session.expectedAnswer() ?? ""}` };
+      return {
+        message: `Learner's answer:\n${outcome.text}\n\nExpected answer you wrote (judge against it):\n${session.expectedAnswer() ?? ""}`,
+      };
     case "hint": {
       const level = session.requestHint();
       if (level === undefined) {
         return { message: "No Hint left. Call study_ask again with the same Question." };
       }
 
-      return { message: `Hint ${level} of ${MAX_HINTS} (caps the Rating at Hard): give ${HINT_STRENGTHS[level - 1]}, never the answer, then call study_ask again with the Question and the Hint.` };
+      return {
+        message: `Hint ${level} of ${MAX_HINTS} (caps the Rating at Hard): give ${HINT_STRENGTHS[level - 1]}, never the answer, then call study_ask again with the Question and the Hint.`,
+      };
     }
     case "dont-know": {
       session.receiveAnswer();
@@ -135,15 +166,25 @@ async function describeOutcome(session: ReviewSession, outcome: AnswerOutcome): 
       if (unrated !== undefined) {
         const result = session.gradeUnrated({ ...unrated, judgement: "dont-know" });
 
-        return { message: `${DONT_KNOW_SHOWN} ${result ? describeUnrated(result.purpose, false) : ""}`, block: correctionBlock(expected) };
+        return {
+          message: `${DONT_KNOW_SHOWN} ${result ? describeUnrated(result.purpose, false) : ""}`,
+          block: correctionBlock(expected),
+        };
       }
       const review = session.nextReview();
       if (review === undefined) {
         return { message: "No Review is open. Call study_next." };
       }
-      const rating = await session.grade({ subjectId: review.subjectId, notionId: review.notion.id, judgement: "dont-know" });
+      const rating = await session.grade({
+        subjectId: review.subjectId,
+        notionId: review.notion.id,
+        judgement: "dont-know",
+      });
 
-      return { message: `${DONT_KNOW_SHOWN} Recorded as ${RATING_LABELS[rating]}. Call study_next.`, block: correctionBlock(expected, rating) };
+      return {
+        message: `${DONT_KNOW_SHOWN} Recorded as ${RATING_LABELS[rating]}. Call study_next.`,
+        block: correctionBlock(expected, rating),
+      };
     }
     default: {
       const unreachable: never = outcome;
@@ -152,8 +193,22 @@ async function describeOutcome(session: ReviewSession, outcome: AnswerOutcome): 
   }
 }
 
-function toEdit(params: { action: PathEdit["action"]; notionId?: string; stageId?: string; title?: string; kind?: string; position?: number }): PathEdit {
-  return { action: params.action, notionId: params.notionId, stageId: params.stageId, title: params.title, kind: params.kind, position: params.position };
+function toEdit(params: {
+  action: PathEdit["action"];
+  notionId?: string;
+  stageId?: string;
+  title?: string;
+  kind?: string;
+  position?: number;
+}): PathEdit {
+  return {
+    action: params.action,
+    notionId: params.notionId,
+    stageId: params.stageId,
+    title: params.title,
+    kind: params.kind,
+    position: params.position,
+  };
 }
 
 function boxHeader(session: ReviewSession | undefined): BoxHeader | undefined {
@@ -195,7 +250,9 @@ export default function piStudy(pi: ExtensionAPI): void {
   }
 
   async function showLesson(ctx: ExtensionContext, header: BoxHeader, lesson: string): Promise<LessonOutcome> {
-    return ctx.ui.custom<LessonOutcome>((tui, theme, _keybindings, done) => new LessonScreen(tui, theme, getMarkdownTheme(), header, lesson, done));
+    return ctx.ui.custom<LessonOutcome>(
+      (tui, theme, _keybindings, done) => new LessonScreen(tui, theme, getMarkdownTheme(), header, lesson, done),
+    );
   }
 
   pi.registerCommand("study", {
@@ -286,15 +343,29 @@ export default function piStudy(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "study_path_edit",
     label: "Edit Path",
-    description: "Change a Subject's Path (a Notion or a Stage title) with one operation, saved and committed. Removing a Notion keeps its review history.",
+    description:
+      "Change a Subject's Path (a Notion or a Stage title) with one operation, saved and committed. Removing a Notion keeps its review history.",
     parameters: Type.Object({
       subjectId: Type.String(),
-      action: Type.Union([Type.Literal("add"), Type.Literal("remove"), Type.Literal("move"), Type.Literal("rename"), Type.Literal("renameStage")]),
+      action: Type.Union([
+        Type.Literal("add"),
+        Type.Literal("remove"),
+        Type.Literal("move"),
+        Type.Literal("rename"),
+        Type.Literal("renameStage"),
+      ]),
       notionId: Type.Optional(Type.String({ description: "remove, move, rename: the Notion id" })),
-      stageId: Type.Optional(Type.String({ description: "add: the Stage to add to. move: the Stage to move into (default: its own). renameStage: the Stage id" })),
+      stageId: Type.Optional(
+        Type.String({
+          description:
+            "add: the Stage to add to. move: the Stage to move into (default: its own). renameStage: the Stage id",
+        }),
+      ),
       title: Type.Optional(Type.String({ description: "add, rename, renameStage: the title" })),
       kind: Type.Optional(Type.String({ description: `add: ${NOTION_KINDS.join(", ")}` })),
-      position: Type.Optional(Type.Number({ description: "add, move: 1-based place inside the Stage (add defaults to the end)" })),
+      position: Type.Optional(
+        Type.Number({ description: "add, move: 1-based place inside the Stage (add defaults to the end)" }),
+      ),
     }),
     executionMode: "sequential",
     async execute(_id, params) {
@@ -322,7 +393,11 @@ export default function piStudy(pi: ExtensionAPI): void {
 
       const reply = await ctx.ui.editor(params.question);
 
-      return text(reply === undefined || reply.trim() === "" ? "The learner gave no answer. Propose a Path from what you know." : `Learner's reply:\n${reply}`);
+      return text(
+        reply === undefined || reply.trim() === ""
+          ? "The learner gave no answer. Propose a Path from what you know."
+          : `Learner's reply:\n${reply}`,
+      );
     },
   });
 
@@ -369,7 +444,11 @@ export default function piStudy(pi: ExtensionAPI): void {
           ...stage.notions.map((notion) => `   - ${notion.title} (${notion.kind})`),
         ])
         .join("\n");
-      const choice = await ctx.ui.select(`${params.name}\nObjectif : ${params.ability}\n\n${listing}`, [VALIDATE, ADJUST, CANCEL]);
+      const choice = await ctx.ui.select(`${params.name}\nObjectif : ${params.ability}\n\n${listing}`, [
+        VALIDATE,
+        ADJUST,
+        CANCEL,
+      ]);
       if (choice === VALIDATE) {
         const id = await creation.save();
         creation = undefined;
@@ -399,15 +478,24 @@ export default function piStudy(pi: ExtensionAPI): void {
       }
       const target = await session.notionToVerify();
 
-      return text(target === undefined ? "Nothing to verify." : `notionId: ${target.notion.id}\ntitle: ${target.notion.title}\nkind: ${target.notion.kind}`);
+      return text(
+        target === undefined
+          ? "Nothing to verify."
+          : `notionId: ${target.notion.id}\ntitle: ${target.notion.title}\nkind: ${target.notion.kind}`,
+      );
     },
   });
 
   pi.registerTool({
     name: "study_web_check",
     label: "Web check result",
-    description: "Record the web check of the next Notion: verified, unavailable (a web call failed; message in error) or no-tool.",
-    parameters: Type.Object({ notionId: Type.String(), result: Type.Union([Type.Literal("verified"), Type.Literal("unavailable"), Type.Literal("no-tool")]), error: Type.Optional(Type.String()) }),
+    description:
+      "Record the web check of the next Notion: verified, unavailable (a web call failed; message in error) or no-tool.",
+    parameters: Type.Object({
+      notionId: Type.String(),
+      result: Type.Union([Type.Literal("verified"), Type.Literal("unavailable"), Type.Literal("no-tool")]),
+      error: Type.Optional(Type.String()),
+    }),
     executionMode: "sequential",
     async execute(_id, params) {
       if (session === undefined) {
@@ -422,7 +510,8 @@ export default function piStudy(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "study_next",
     label: "Next step",
-    description: "Return the next step of the Session: review, teach, expand-stage, retest, follow-up or nothing left. Call it after every step.",
+    description:
+      "Return the next step of the Session: review, teach, expand-stage, retest, follow-up or nothing left. Call it after every step.",
     parameters: Type.Object({}),
     executionMode: "sequential",
     async execute(_id, _params, _signal, _onUpdate, ctx) {
@@ -433,19 +522,29 @@ export default function piStudy(pi: ExtensionAPI): void {
       const offer = await session.nextStep((choices) => ctx.ui.select("Quel Sujet ?", [...choices]));
       switch (offer.status) {
         case "review": {
-          const misconception = offer.review.misconception === undefined ? "" : `\nmisconception: ${offer.review.misconception}`;
+          const misconception =
+            offer.review.misconception === undefined ? "" : `\nmisconception: ${offer.review.misconception}`;
 
-          return text(`review: ask one fresh Question on this Notion (a cue different from last time, aimed at the misconception line when shown) with study_ask and its Expected answer, then study_grade.\nsubjectId: ${offer.review.subjectId}\nnotionId: ${offer.review.notion.id}\ntitle: ${offer.review.notion.title}${misconception}`);
+          return text(
+            `review: ask one fresh Question on this Notion (a cue different from last time, aimed at the misconception line when shown) with study_ask and its Expected answer, then study_grade.\nsubjectId: ${offer.review.subjectId}\nnotionId: ${offer.review.notion.id}\ntitle: ${offer.review.notion.title}${misconception}`,
+          );
         }
         case "retest":
         case "follow-up": {
           const aim = offer.misconception === undefined ? "" : `\nmisconception: ${offer.misconception}`;
-          const what = offer.status === "retest" ? "Retest: this Notion was missed earlier" : "Follow-up: this Notion was just failed";
+          const what =
+            offer.status === "retest"
+              ? "Retest: this Notion was missed earlier"
+              : "Follow-up: this Notion was just failed";
 
-          return text(`${what}. Ask one fresh Question with study_ask and its Expected answer, then study_grade. No Rating.\nsubjectId: ${offer.subjectId}\nnotionId: ${offer.notion.id}\ntitle: ${offer.notion.title}\nkind: ${offer.notion.kind}${aim}`);
+          return text(
+            `${what}. Ask one fresh Question with study_ask and its Expected answer, then study_grade. No Rating.\nsubjectId: ${offer.subjectId}\nnotionId: ${offer.notion.id}\ntitle: ${offer.notion.title}\nkind: ${offer.notion.kind}${aim}`,
+          );
         }
         case "nothing-left": {
-          const why = { "no-web": "Vérification web impossible", "nothing-to-teach": "Plus rien à apprendre" }[offer.reason];
+          const why = { "no-web": "Vérification web impossible", "nothing-to-teach": "Plus rien à apprendre" }[
+            offer.reason
+          ];
           ctx.ui.notify(`${why} : plus rien à faire dans cette Session.`, "info");
 
           return text(`Nothing left (${offer.reason}). Tell the learner in one line, then call study_end.`);
@@ -470,7 +569,10 @@ export default function piStudy(pi: ExtensionAPI): void {
     },
   });
 
-  const notionDrafts = Type.Object({ title: Type.String(), kind: Type.String({ description: NOTION_KINDS.join(", ") }) });
+  const notionDrafts = Type.Object({
+    title: Type.String(),
+    kind: Type.String({ description: NOTION_KINDS.join(", ") }),
+  });
 
   pi.registerTool({
     name: "study_expand_stage",
@@ -531,7 +633,10 @@ export default function piStudy(pi: ExtensionAPI): void {
 
   const askParameters = Type.Object({
     question: Type.String({ description: "The Question, in French, Markdown" }),
-    expectedAnswer: Type.String({ description: "Your Expected answer in French, two lines at most, written before asking; shown to the learner only after \"Je ne sais pas\"" }),
+    expectedAnswer: Type.String({
+      description:
+        'Your Expected answer in French, two lines at most, written before asking; shown to the learner only after "Je ne sais pas"',
+    }),
   });
 
   pi.registerTool<typeof askParameters, StudyDetails>({
@@ -585,7 +690,9 @@ export default function piStudy(pi: ExtensionAPI): void {
         description:
           "What the learner reads, in French, Markdown, short: the Rating in words, what was right and what is missing, the right answer in two lines at most, the repair after a miss. When ambiguous: say a fresh Question follows",
       }),
-      misconception: Type.Optional(Type.String({ description: "One line naming the learner's wrong idea, when a repair was needed" })),
+      misconception: Type.Optional(
+        Type.String({ description: "One line naming the learner's wrong idea, when a repair was needed" }),
+      ),
     }),
     executionMode: "sequential",
     renderShell: "self",
@@ -593,14 +700,26 @@ export default function piStudy(pi: ExtensionAPI): void {
       if (session === undefined) {
         return text(NO_SESSION);
       }
-      const missing = missingText("study_grade", "feedback", params.feedback, "the French text the learner reads: Rating in words, what was right or missing, the right answer, the repair");
+      const missing = missingText(
+        "study_grade",
+        "feedback",
+        params.feedback,
+        "the French text the learner reads: Rating in words, what was right or missing, the right answer, the repair",
+      );
       if (missing !== undefined) {
         return text(missing);
       }
-      const shownWith = (message: string, rating?: Rating) => ({ content: [{ type: "text" as const, text: message }], details: { block: correctionBlock(params.feedback.trim(), rating) } });
+      const shownWith = (message: string, rating?: Rating) => ({
+        content: [{ type: "text" as const, text: message }],
+        details: { block: correctionBlock(params.feedback.trim(), rating) },
+      });
 
       if (session.isUnrated(params.subjectId, params.notionId)) {
-        const result = session.gradeUnrated({ subjectId: params.subjectId, notionId: params.notionId, judgement: params.judgement });
+        const result = session.gradeUnrated({
+          subjectId: params.subjectId,
+          notionId: params.notionId,
+          judgement: params.judgement,
+        });
         if (result === undefined) {
           return shownWith("Ambiguous: nothing recorded. Ask a fresh Question on the same Notion.");
         }
@@ -609,7 +728,12 @@ export default function piStudy(pi: ExtensionAPI): void {
       }
 
       if (session.isTaught(params.subjectId, params.notionId)) {
-        const loop = await session.gradeLoopAnswer({ subjectId: params.subjectId, notionId: params.notionId, judgement: params.judgement, misconception: params.misconception });
+        const loop = await session.gradeLoopAnswer({
+          subjectId: params.subjectId,
+          notionId: params.notionId,
+          judgement: params.judgement,
+          misconception: params.misconception,
+        });
         if (params.judgement === "ambiguous") {
           return shownWith("Ambiguous: not counted. Ask a fresh Question on the same Notion.");
         }
@@ -640,7 +764,8 @@ export default function piStudy(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "study_end",
     label: "End session",
-    description: "End the Session, push the state and show the learner your summary in a Bilan block. Returns the facts for it; pending Retests are dropped.",
+    description:
+      "End the Session, push the state and show the learner your summary in a Bilan block. Returns the facts for it; pending Retests are dropped.",
     parameters: Type.Object({
       summary: Type.String({ description: "Two lines in French: what was learned, then the next Notion." }),
     }),
@@ -650,7 +775,12 @@ export default function piStudy(pi: ExtensionAPI): void {
       if (session === undefined) {
         return text(NO_SESSION);
       }
-      const missing = missingText("study_end", "summary", params.summary, "two French lines for the learner: what was learned, then the next Notion");
+      const missing = missingText(
+        "study_end",
+        "summary",
+        params.summary,
+        "two French lines for the learner: what was learned, then the next Notion",
+      );
       if (missing !== undefined) {
         return text(missing);
       }
@@ -668,7 +798,12 @@ export default function piStudy(pi: ExtensionAPI): void {
       const list = (titles: readonly string[]) => (titles.length === 0 ? "none" : titles.join("; "));
 
       return {
-        content: [{ type: "text", text: `${sync}\nClose facts:\nlearned: ${list(facts.learned)}\nstill fragile: ${list(facts.stillFragile)}\nnext Notion: ${facts.nextNotion ?? "none"}` }],
+        content: [
+          {
+            type: "text",
+            text: `${sync}\nClose facts:\nlearned: ${list(facts.learned)}\nstill fragile: ${list(facts.stillFragile)}\nnext Notion: ${facts.nextNotion ?? "none"}`,
+          },
+        ],
         details: { block: summaryBlock(params.summary.trim()) },
       };
     },

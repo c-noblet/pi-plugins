@@ -1,5 +1,7 @@
 import { truncateToWidth, visibleWidth, type Component, type MarkdownTheme } from "@earendil-works/pi-tui";
+
 import type { Rating } from "../core/mastery.js";
+
 import { questionLines } from "./answer-box.js";
 
 export const RATING_LABELS: Record<Rating, string> = {
@@ -9,7 +11,10 @@ export const RATING_LABELS: Record<Rating, string> = {
   easy: "Facile",
 };
 
-const RATING_COLORS = { again: "error", hard: "warning", good: "success", easy: "success" } as const satisfies Record<Rating, string>;
+const RATING_COLORS = { again: "error", hard: "warning", good: "success", easy: "success" } as const satisfies Record<
+  Rating,
+  string
+>;
 
 const EDGE = 1;
 const RULE = "─";

@@ -1,4 +1,15 @@
-import { Key, matchesKey, truncateToWidth, visibleWidth, type Component, type Focusable, type MarkdownTheme, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import {
+  Key,
+  matchesKey,
+  truncateToWidth,
+  visibleWidth,
+  type Component,
+  type Focusable,
+  type MarkdownTheme,
+  type TUI,
+  type TuiMouseEvent,
+} from "@earendil-works/pi-tui";
+
 import { questionLines, type BoxHeader, type Styler } from "./answer-box.js";
 
 export type LessonOutcome = { readonly kind: "next" } | { readonly kind: "stop" };
@@ -61,7 +72,13 @@ export class LessonScreen implements Component, Focusable {
     const lines: string[] = [rule, "", this.headerLine(width), ""];
     lines.push(...body.slice(this.scroll, this.scroll + this.bodyRows).map((line) => margin + line));
     if (scrolls) {
-      lines.push(margin + this.theme.fg("dim", truncateToWidth(`↑↓ ${this.scroll + 1}-${this.scroll + this.bodyRows}/${body.length}`, inner, "…")));
+      lines.push(
+        margin +
+          this.theme.fg(
+            "dim",
+            truncateToWidth(`↑↓ ${this.scroll + 1}-${this.scroll + this.bodyRows}/${body.length}`, inner, "…"),
+          ),
+      );
     }
     lines.push("");
     this.buttonRow = lines.length;

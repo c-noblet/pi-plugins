@@ -1,5 +1,6 @@
-import { isNotionKind, isSingleLine, type NotionKind, type Stage } from "../core/session.js";
 import type { StateRepo } from "../state/state-repo.js";
+
+import { isNotionKind, isSingleLine, type NotionKind, type Stage } from "../core/session.js";
 
 /** The Intake asks at most this many rounds of questions. */
 export const MAX_INTAKE_ROUNDS = 3;
@@ -61,8 +62,13 @@ function stageProblems(stage: StageProposal, number: number): string[] {
   if (![stage.title, stage.objective, ...stage.notions.map((notion) => notion.title)].every(isSingleLine)) {
     problems.push(`Stage ${number}: titles and objectives must be on one line, with no control character.`);
   }
-  if (stage.notions.length > 0 && (stage.notions.length < MIN_STAGE_NOTIONS || stage.notions.length > MAX_STAGE_NOTIONS)) {
-    problems.push(`Stage ${number} needs ${MIN_STAGE_NOTIONS} to ${MAX_STAGE_NOTIONS} Notions or none, it has ${stage.notions.length}.`);
+  if (
+    stage.notions.length > 0 &&
+    (stage.notions.length < MIN_STAGE_NOTIONS || stage.notions.length > MAX_STAGE_NOTIONS)
+  ) {
+    problems.push(
+      `Stage ${number} needs ${MIN_STAGE_NOTIONS} to ${MAX_STAGE_NOTIONS} Notions or none, it has ${stage.notions.length}.`,
+    );
   }
   if (stage.notions.some((notion) => notion.title.trim() === "" || !isNotionKind(notion.kind))) {
     problems.push(`Stage ${number}: every Notion needs a title and a kind (concept, method or fact).`);
@@ -77,7 +83,11 @@ function problemsOf(proposal: PathProposal): string[] {
   if (slugify(proposal.name) === "") {
     problems.push("The Subject needs a name.");
   }
-  for (const [label, value] of [["ability", goal.ability], ["start", goal.start], ["success", goal.success]] as const) {
+  for (const [label, value] of [
+    ["ability", goal.ability],
+    ["start", goal.start],
+    ["success", goal.success],
+  ] as const) {
     if (value.trim() === "") {
       problems.push(`The Goal needs its ${label}.`);
     }
@@ -88,10 +98,14 @@ function problemsOf(proposal: PathProposal): string[] {
   for (const [index, stage] of stages.entries()) {
     problems.push(...stageProblems(stage, index + 1));
     if (index < INITIAL_EXPANDED_STAGES && stage.notions.length === 0) {
-      problems.push(`Stage ${index + 1} must be expanded: the first ${INITIAL_EXPANDED_STAGES} Stages need their Notions.`);
+      problems.push(
+        `Stage ${index + 1} must be expanded: the first ${INITIAL_EXPANDED_STAGES} Stages need their Notions.`,
+      );
     }
     if (index >= INITIAL_EXPANDED_STAGES && stage.notions.length > 0) {
-      problems.push(`Stage ${index + 1} must have no Notions yet: only the first ${INITIAL_EXPANDED_STAGES} Stages are expanded at creation.`);
+      problems.push(
+        `Stage ${index + 1} must have no Notions yet: only the first ${INITIAL_EXPANDED_STAGES} Stages are expanded at creation.`,
+      );
     }
   }
 

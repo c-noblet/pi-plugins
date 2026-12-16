@@ -1,5 +1,5 @@
-import { MAX_STAGE_NOTIONS, MIN_STAGE_NOTIONS } from "./new-subject.js";
 import { isExpanded, isNotionKind, isSingleLine, notionsOf, type Notion, type Stage } from "../core/session.js";
+import { MAX_STAGE_NOTIONS, MIN_STAGE_NOTIONS } from "./new-subject.js";
 
 /** One Path operation, as received from the tutor. Fields are checked per action in `editPath`. */
 export interface PathEdit {
@@ -99,7 +99,17 @@ export function editPath(stages: readonly Stage[], edit: PathEdit): PathEditResu
 
       return {
         ok: true,
-        stages: stages.map((stage) => withoutRequirement(stage.id === home?.id ? withNotions(stage, stage.notions.filter((notion) => notion !== target)) : stage, target.id)),
+        stages: stages.map((stage) =>
+          withoutRequirement(
+            stage.id === home?.id
+              ? withNotions(
+                  stage,
+                  stage.notions.filter((notion) => notion !== target),
+                )
+              : stage,
+            target.id,
+          ),
+        ),
         summary: `remove ${target.id} "${target.title}"`,
       };
     }
@@ -124,7 +134,12 @@ export function editPath(stages: readonly Stage[], edit: PathEdit): PathEditResu
             return withNotions(stage, moved);
           }
 
-          return stage === home ? withNotions(stage, stage.notions.filter((notion) => notion !== target)) : stage;
+          return stage === home
+            ? withNotions(
+                stage,
+                stage.notions.filter((notion) => notion !== target),
+              )
+            : stage;
         }),
         summary: `move ${target.id} to ${destination.id} place ${at + 1}`,
       };
@@ -136,7 +151,12 @@ export function editPath(stages: readonly Stage[], edit: PathEdit): PathEditResu
 
       return {
         ok: true,
-        stages: stages.map((stage) => withNotions(stage, stage.notions.map((notion) => (notion === target ? { ...notion, title } : notion)))),
+        stages: stages.map((stage) =>
+          withNotions(
+            stage,
+            stage.notions.map((notion) => (notion === target ? { ...notion, title } : notion)),
+          ),
+        ),
         summary: `rename ${target.id} "${title}"`,
       };
     }
@@ -199,7 +219,11 @@ export function expandStage(stages: readonly Stage[], stageId: string, drafts: r
 }
 
 /** Inserts a prerequisite right before a Notion and lists it in that Notion's required ids. */
-export function insertPrerequisite(stages: readonly Stage[], failedNotionId: string, draft: NotionDraft): PathEditResult {
+export function insertPrerequisite(
+  stages: readonly Stage[],
+  failedNotionId: string,
+  draft: NotionDraft,
+): PathEditResult {
   const home = stages.find((stage) => stage.notions.some((notion) => notion.id === failedNotionId));
   const failed = home?.notions.find((notion) => notion.id === failedNotionId);
   if (home === undefined || failed === undefined) {
@@ -210,12 +234,16 @@ export function insertPrerequisite(stages: readonly Stage[], failedNotionId: str
     return fail("A prerequisite needs a one-line title and a kind (concept, method or fact).");
   }
   if (home.notions.length + 1 > MAX_STAGE_NOTIONS + MAX_REPAIR_OVERFLOW) {
-    return fail(`Stage ${home.id} already holds ${home.notions.length} Notions: a repair may take it to ${MAX_STAGE_NOTIONS + MAX_REPAIR_OVERFLOW} at most.`);
+    return fail(
+      `Stage ${home.id} already holds ${home.notions.length} Notions: a repair may take it to ${MAX_STAGE_NOTIONS + MAX_REPAIR_OVERFLOW} at most.`,
+    );
   }
 
   const added: Notion = { id: nextId(stages), title, kind: draft.kind };
   const at = home.notions.indexOf(failed);
-  const notions = home.notions.map((notion) => (notion === failed ? { ...notion, requires: [...(notion.requires ?? []), added.id] } : notion));
+  const notions = home.notions.map((notion) =>
+    notion === failed ? { ...notion, requires: [...(notion.requires ?? []), added.id] } : notion,
+  );
   notions.splice(at, 0, added);
 
   return {

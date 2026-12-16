@@ -1,4 +1,5 @@
 import type { Mastery } from "./mastery.js";
+
 import { isExpanded, type Progress } from "./session.js";
 
 const MARKS: Record<Mastery, string> = { "to learn": "·", fragile: "~", solid: "✓" };

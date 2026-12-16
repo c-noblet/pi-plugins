@@ -30,7 +30,9 @@ export function cleanMisconception(raw: string | undefined): string | undefined 
 
 /** The latest non-empty Misconception of a Notion's history. An event without one never clears it. */
 export function misconceptionOf(history: readonly ReviewEvent[]): string | undefined {
-  const ordered = [...history].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp) || a.id.localeCompare(b.id));
+  const ordered = [...history].sort(
+    (a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp) || a.id.localeCompare(b.id),
+  );
 
   return ordered.reverse().find((event) => cleanMisconception(event.misconception) !== undefined)?.misconception;
 }

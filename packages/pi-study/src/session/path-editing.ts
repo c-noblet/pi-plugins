@@ -1,9 +1,11 @@
-import { editPath, type PathEdit } from "./path-edit.js";
-import { isExpanded, type Notion, type Stage } from "../core/session.js";
 import type { StateRepo } from "../state/state-repo.js";
 
+import { isExpanded, type Notion, type Stage } from "../core/session.js";
+import { editPath, type PathEdit } from "./path-edit.js";
+
 function showNotion(notion: Notion, index: number): string {
-  const requires = notion.requires !== undefined && notion.requires.length > 0 ? ` (requires ${notion.requires.join(", ")})` : "";
+  const requires =
+    notion.requires !== undefined && notion.requires.length > 0 ? ` (requires ${notion.requires.join(", ")})` : "";
 
   return `    ${index + 1}. ${notion.id} [${notion.kind}] ${notion.title}${requires}`;
 }

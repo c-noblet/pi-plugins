@@ -1,4 +1,18 @@
-import { Editor, type EditorTheme, type Focusable, Key, Markdown, type MarkdownTheme, type DefaultTextStyle, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import {
+  Editor,
+  type EditorTheme,
+  type Focusable,
+  Key,
+  Markdown,
+  type MarkdownTheme,
+  type DefaultTextStyle,
+  matchesKey,
+  truncateToWidth,
+  visibleWidth,
+  type Component,
+  type TUI,
+  type TuiMouseEvent,
+} from "@earendil-works/pi-tui";
 
 export type AnswerOutcome =
   | { readonly kind: "answer"; readonly text: string }
@@ -107,7 +121,12 @@ const FENCE = "```";
  * (text diagrams) keep their leading spaces and are cut, never reflowed,
  * so the alignment survives a narrow terminal. Fence markers are hidden.
  */
-export function questionLines(question: string, width: number, markdown: MarkdownTheme, style?: DefaultTextStyle): string[] {
+export function questionLines(
+  question: string,
+  width: number,
+  markdown: MarkdownTheme,
+  style?: DefaultTextStyle,
+): string[] {
   const lines: string[] = [];
   let prose: string[] = [];
   let inFence = false;
@@ -364,7 +383,11 @@ export class AnswerBox implements Component, Focusable {
   }
 
   /** Up/Down between button rows; past either end focus returns to the editor. */
-  private moveRow(rows: readonly (readonly Button[])[], focus: { readonly row: number; readonly col: number }, delta: number): void {
+  private moveRow(
+    rows: readonly (readonly Button[])[],
+    focus: { readonly row: number; readonly col: number },
+    delta: number,
+  ): void {
     const next = rows[focus.row + delta];
     if (next === undefined) {
       this.setFocus("editor");
