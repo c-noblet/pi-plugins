@@ -77,7 +77,7 @@ describe("cancel and supersedes on the rpc backend", () => {
     assert.equal(reply.details.status, "cancelling");
 
     const result = await waitFor(() => results("victim")[0], "cancelled result");
-    assert.equal(result.message.details.cancelled, true);
+    assert.equal(result.message.details.outcome, "cancelled");
     assert.match(result.message.content, /cancelled/);
     assert.doesNotMatch(result.message.content, /done: SLOW work/);
     await waitFor(() => !alive(pid), "child process gone");
@@ -89,6 +89,7 @@ describe("cancel and supersedes on the rpc backend", () => {
     const reply = await h.run("subagent_message", { name: "victim", message: "start over" });
     assert.equal(reply.details.status, "started");
     await waitFor(() => results("victim").length >= 2, "resumed result");
+    assert.equal(results("victim")[1]?.message.details.outcome, "completed");
     assert.match(results("victim")[1]?.message.content, /done: start over/);
   });
 
