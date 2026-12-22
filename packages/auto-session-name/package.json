@@ -1,6 +1,6 @@
 {
   "name": "@c-noblet/pi-auto-session-name",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Names pi sessions automatically (LLM-generated titles) so /resume is searchable.",
   "keywords": [
     "pi-package"
