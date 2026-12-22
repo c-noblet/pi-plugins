@@ -34,8 +34,8 @@ export interface MessageQueue {
   recordDelivered(name: string, text: string): string;
   /** The held messages for `name`, oldest first, without removing them. */
   peek(name: string): QueuedMessage[];
-  /** The held messages were delivered: they leave the queue and count as delivered. Returns how many. */
-  release(name: string): number;
+  /** These held messages (by id) were delivered: they leave the queue and count as delivered. Others stay. Returns how many. */
+  release(name: string, ids: string[]): number;
   /** Throw away the held messages for `name` (its run was cancelled). Returns how many. */
   discard(name: string): number;
   /** Drop message `id` if it is still held; otherwise say why not. `text` is the earlier message, when known. */
@@ -74,11 +74,19 @@ export function createMessageQueue(): MessageQueue {
       return id;
     },
     peek: (name) => held.get(name) ?? [],
-    release(name) {
+    release(name, ids) {
       const list = held.get(name) ?? [];
-      for (const entry of list) remember(entry.id, name, entry.text);
-      held.delete(name);
-      return list.length;
+      const sent = list.filter((entry) => ids.includes(entry.id));
+      const rest = list.filter((entry) => !ids.includes(entry.id));
+      for (const entry of sent) {
+        remember(entry.id, name, entry.text);
+      }
+      if (rest.length > 0) {
+        held.set(name, rest);
+      } else {
+        held.delete(name);
+      }
+      return sent.length;
     },
     discard(name) {
       const count = held.get(name)?.length ?? 0;

@@ -2662,7 +2662,7 @@ async function sendOrHold(
 
   if (reply.details.error !== undefined) return reply;
   if (held.length > 0) {
-    heldMessages.release(name);
+    heldMessages.release(name, held.map((entry) => entry.id));
     reply.details.deliveredHeld = held.length;
   }
   reply.details.messageId = heldMessages.recordDelivered(name, message);

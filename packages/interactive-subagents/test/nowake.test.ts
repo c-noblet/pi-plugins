@@ -16,9 +16,19 @@ describe("message queue", () => {
     queue.enqueue("y", "other");
     assert.notEqual(a, b);
     assert.deepEqual(queue.peek("x").map((m) => m.text), ["one", "two"]);
-    assert.equal(queue.release("x"), 2);
+    assert.equal(queue.release("x", [a as string, b as string]), 2);
     assert.deepEqual(queue.peek("x"), []);
     assert.equal(queue.peek("y").length, 1);
+  });
+
+  it("release removes only the messages that were delivered", () => {
+    const queue = createMessageQueue();
+    const a = queue.enqueue("x", "one") as string;
+    const sentSnapshot = queue.peek("x").map((m) => m.id);
+    const late = queue.enqueue("x", "arrived mid-delivery") as string;
+    assert.equal(queue.release("x", sentSnapshot), 1);
+    assert.deepEqual(queue.peek("x").map((m) => m.id), [late]);
+    assert.equal(queue.supersede("x", a).outcome, "cancellation_requested");
   });
 
   it("refuses a message past the cap", () => {

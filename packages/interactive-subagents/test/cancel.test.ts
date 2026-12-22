@@ -23,7 +23,7 @@ describe("message queue: supersede", () => {
     const id = queue.recordDelivered("x", "already sent");
     assert.deepEqual(queue.supersede("x", id), { outcome: "cancellation_requested", text: "already sent" });
     const held = queue.enqueue("x", "held then flushed") as string;
-    queue.release("x");
+    queue.release("x", [held]);
     assert.equal(queue.supersede("x", held).outcome, "cancellation_requested");
   });
 
