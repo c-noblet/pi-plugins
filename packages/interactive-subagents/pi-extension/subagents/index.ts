@@ -26,12 +26,14 @@ import {
   spawnRpcChild,
   sweepStrayRpcChildren,
   waitForRpcRun,
+  PROGRESS_STATUS_KEY,
   type DialogAnswer,
   type DialogRequest,
   type RpcChild,
   type RpcFrame,
   type RpcRunOutcome,
 } from "./rpc.ts";
+import { PROGRESS_LINE_TTL_MS, PROGRESS_TOOL, encodeProgress, labelProgress, parseProgressFrame } from "./progress.ts";
 import {
   countSessionEntryLines,
   findLastAssistantMessage,
@@ -891,6 +893,8 @@ interface RunningSubagent {
   };
   abortController?: AbortController;
   statusState: SubagentStatusState;
+  /** Latest `report_progress` note from the child, shown as a transient line under its row. */
+  progress?: { message: string; at: number };
   /**
    * When true, status transitions (stalled/recovered) do not wake the parent
    * session via a steer message. The widget still updates locally. Used for
@@ -1037,6 +1041,10 @@ function renderSubagentWidgetLines(agents: RunningSubagent[], width: number, pee
     const right = withModel(modelInfos.get(agent.id), status, width - BORDER_COLUMNS - visibleWidth(left));
 
     lines.push(borderLine(left, right, width));
+
+    if (agent.progress && now - agent.progress.at < PROGRESS_LINE_TTL_MS) {
+      lines.push(borderLine(`   ↳ ${oneLine(agent.progress.message, Math.max(10, width - 10))}`, "", width));
+    }
 
     if (peek && expanded) {
       const room = Math.min(height, budget);
@@ -1503,6 +1511,7 @@ function resolveResumeLaunchBehavior(): { autoExit: boolean; interactive: boolea
 }
 
 export const __test__ = {
+  statusApi: { createStatusState },
   borderLine,
   renderSubagentWidgetLines,
   loadAgentDefaults,
@@ -1859,6 +1868,31 @@ async function forwardUpward(runId: string, name: string, dialog: DialogRequest)
   if (child?.isAlive()) child.answerDialog(dialog.id, answer);
 }
 
+/**
+ * A child reported progress. A nested subagent passes it up with the child's
+ * name in front; the coordinator shows it under the row and steers it into the
+ * conversation as a notification that never starts a turn.
+ */
+function handleProgress(runId: string, name: string, message: string) {
+  if (isNestedRpcSubagent()) {
+    latestCtx?.ui?.setStatus?.(PROGRESS_STATUS_KEY, encodeProgress(labelProgress(name, message)));
+    return;
+  }
+
+  const running = runningSubagents.get(runId);
+  if (running) running.progress = { message, at: Date.now() };
+  updateWidget();
+  latestPi?.sendMessage(
+    {
+      customType: "subagent_progress",
+      content: `Progress from sub-agent "${name}": ${message}`,
+      display: true,
+      details: { name, message },
+    },
+    { triggerTurn: false, deliverAs: "steer" },
+  );
+}
+
 /** A child opened a dialog: record it verbatim and announce it. Never opens a dialog here. */
 function registerPendingInput(runId: string, name: string, dialog: DialogRequest) {
   if (isNestedRpcSubagent()) {
@@ -1962,6 +1996,7 @@ function withRpcControlTools(loadout: SubagentLoadout): SubagentLoadout {
   if (!loadout.toolAllowlist) return loadout;
   const tools = loadout.toolAllowlist.split(",").filter(Boolean);
   if (!loadout.noAsk && !tools.includes(ASK_TOOL)) tools.push(ASK_TOOL);
+  if (!tools.includes(PROGRESS_TOOL)) tools.push(PROGRESS_TOOL);
   return { ...loadout, toolAllowlist: tools.join(",") };
 }
 
@@ -2104,6 +2139,8 @@ function startRpcChild(params: {
       if (reported) modelInfos.set(params.id, mergeModelInfo(modelInfos.get(params.id), reported));
       if (peekState.expanded.has(params.id)) schedulePeekRedraw();
       if (frame.type === "agent_settled" && !child.hasBusyChildren()) clearRunInputs(params.id);
+      const progress = parseProgressFrame(frame);
+      if (progress !== undefined) handleProgress(params.id, params.name, progress);
     },
   });
   void child.send({ type: "get_state" }).then(
@@ -3375,6 +3412,19 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         const box = new Box(1, 1, bgFn);
         box.addChild(new Text(contentLines.join("\n"), 0, 0));
         return ["", ...box.render(width)];
+      },
+    };
+  });
+
+  // ── subagent_progress message renderer ──
+  pi.registerMessageRenderer("subagent_progress", (message, _options, theme) => {
+    const details = message.details as { name?: string; message?: string } | undefined;
+    if (!details?.message) return undefined;
+    return {
+      invalidate() {},
+      render(width: number): string[] {
+        const line = `${theme.fg("accent", "↳")} ${theme.fg("toolTitle", theme.bold(details.name ?? "subagent"))} ${theme.fg("dim", details.message ?? "")}`;
+        return [truncateToWidth(line, width)];
       },
     };
   });

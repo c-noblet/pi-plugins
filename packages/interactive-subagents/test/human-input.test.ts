@@ -187,7 +187,7 @@ describe("subagent-done.ts on the rpc backend", () => {
   }
 
   it("a child registers no ask tool of its own (ask_question, ask_user are gone); the proxy supplies ask_user_question", () => {
-    assert.deepEqual([...load().tools.keys()], []);
+    assert.deepEqual([...load().tools.keys()], ["report_progress"], "only the non-blocking progress tool");
   });
 
   it("the child logs the tool names it really has", () => {

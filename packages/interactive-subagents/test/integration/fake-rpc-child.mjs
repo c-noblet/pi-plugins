@@ -8,6 +8,7 @@
  *   contains "ASK2"  emits two dialogs back to back (queue ordering)
 
  *   contains "PROXY"  emits an editor dialog carrying a proxied ask_user_question call (FAKE_PROXY_PARAMS; "REVIEW" = review_findings; "PROXY2" = twice)
+ *   contains "PROGRESS"  reports a progress note (status frame) before answering
  *   contains "SLOW"  keeps the run open for 1.5 s (steer / streaming tests)
  *   contains "FAIL"  ends the turn with stopReason "error"
  *   anything else    answers "done: <prompt>"
@@ -79,6 +80,11 @@ function ask(title, options) {
 async function runPrompt(message) {
   streaming = true;
   emit({ type: "agent_start" });
+
+  if (message.includes("PROGRESS")) {
+    emit({ type: "extension_ui_request", id: `p-${++dialogCounter}`, method: "setStatus", statusKey: "subagent-progress", statusText: JSON.stringify({ n: dialogCounter, message: "halfway there" }) });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
 
   if (message.includes("SLOW")) await new Promise((resolve) => setTimeout(resolve, 1500));
 

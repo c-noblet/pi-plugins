@@ -907,9 +907,9 @@ describe("subagent tool on the rpc backend", () => {
 
   it("the rpc child's allowlist always gets ask_user_question (unless no-ask), never duplicated", async () => {
     const swapped = testApi.withRpcControlTools({ toolAllowlist: "read,ask_user_question" });
-    assert.equal(swapped.toolAllowlist, "read,ask_user_question", "no duplicate");
-    assert.equal(testApi.withRpcControlTools({ toolAllowlist: "read,bash" }).toolAllowlist, "read,bash,ask_user_question");
-    assert.equal(testApi.withRpcControlTools({ toolAllowlist: "read", noAsk: true }).toolAllowlist, "read", "no-ask opts out");
+    assert.equal(swapped.toolAllowlist, "read,ask_user_question,report_progress", "no duplicate");
+    assert.equal(testApi.withRpcControlTools({ toolAllowlist: "read,bash" }).toolAllowlist, "read,bash,ask_user_question,report_progress");
+    assert.equal(testApi.withRpcControlTools({ toolAllowlist: "read", noAsk: true }).toolAllowlist, "read,report_progress", "no-ask opts out of ask_user_question only");
     assert.equal(testApi.withRpcControlTools({ toolAllowlist: null }).toolAllowlist, null);
   });
 });

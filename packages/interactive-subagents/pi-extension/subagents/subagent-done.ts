@@ -5,7 +5,9 @@
  * - Records activity for the parent and tells it, at every agent_end, how many children of its own still run
  * The parent decides when a subagent is finished; the child never shuts itself down.
  */
-import { CHILDREN_STATUS_KEY } from "./rpc.ts";
+import { CHILDREN_STATUS_KEY, PROGRESS_STATUS_KEY } from "./rpc.ts";
+import { PROGRESS_TOOL, encodeProgress } from "./progress.ts";
+import { Type } from "@sinclair/typebox";
 import { PROXY_ENV_VAR, parseProxyEnv } from "./proxy.ts";
 import { registerProxyTools } from "./proxy-tools.ts";
 import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
@@ -232,6 +234,23 @@ export default function (pi: ExtensionAPI): void {
     warn(message, ui) {
       process.stderr.write(`${message}\n`);
       ui?.notify(message, "warning");
+    },
+  });
+
+  // Non-blocking progress report: a status frame the parent shows and forwards. Never a final result.
+  pi.registerTool({
+    name: PROGRESS_TOOL,
+    label: "Report progress",
+    description:
+      "Tell your parent agent what you are doing right now (one short sentence). Fire-and-forget: it returns at once and you keep working. " +
+      "Use it for milestones during long work. It is not your final result: that is your last message.",
+    promptSnippet: "Report a short progress note to the parent agent without stopping (not for final results).",
+    parameters: Type.Object({
+      message: Type.String({ description: "One short sentence about the current step." }),
+    }),
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      ctx.ui?.setStatus?.(PROGRESS_STATUS_KEY, encodeProgress(params.message));
+      return { content: [{ type: "text" as const, text: "Progress sent to the parent." }], details: {} };
     },
   });
 

@@ -216,6 +216,8 @@ export type RpcRunOutcome =
  * over while that is above zero, because their results will start another turn.
  */
 export const CHILDREN_STATUS_KEY = "subagent-children";
+/** Status key of a `report_progress` update (see progress.ts). */
+export const PROGRESS_STATUS_KEY = "subagent-progress";
 
 /** How a watched run ended. */
 export interface PollResult {

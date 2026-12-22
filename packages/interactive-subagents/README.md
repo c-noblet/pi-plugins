@@ -72,6 +72,7 @@ The Subagents box can expand a row in place to show that child's conversation, l
 | `subagent_message` | Message a sub-agent by name: steers or queues into the live run, or resumes a finished one |
 | `subagents_list` | List available agent definitions |
 | `subagent_answer` | Read or answer the question a sub-agent is blocked on |
+| `report_progress` | *(sub-agent sessions)* Tell the parent what you are doing, without stopping (see [Progress updates](#progress-updates)) |
 | `ask_user_question` | *(sub-agent sessions)* Ask one or more questions (choices, free text, previews); the real rpiv form opens in the coordinator, the child blocks until answered. Every restricted sub-agent gets it automatically; `no-ask: true` in the agent file opts out |
 
 Commands: `/subagent <agent> <task>` spawns directly. `/answer [name]` answers a pending rpc question (see below).
@@ -109,6 +110,14 @@ subagent_message({ name: "scout", message: "Also check the auth middleware" });
 Every spawn records name → session file in `artifacts/<sessionId>/subagent-registry.json`, so names stay addressable across pi restarts. A nested sub-agent that spawns children gets its own registry keyed by its own session id. Resume is refused with a clear error (listing known names) if the name isn't registered, the session file is gone, or the session predates sandboxed resume.
 
 **Resume replays the original sandbox.** At spawn time the fully-resolved loadout — tool allowlist, backing extensions, model, thinking level, system prompt, spawn whitelist, cwd — is snapshotted to `<session>.loadout.json`. Resume rebuilds the exact same restricted process from that snapshot rather than relaunching unrestricted.
+
+### Progress updates
+
+A child can call `report_progress({ message })` while it works. The call returns at once and the child keeps going (fire-and-forget). It is not a way to hand in the final result: that stays the child's last message.
+
+- The coordinator shows the latest note as a dim `↳` line under the child's row for 60 seconds, and steers a `subagent_progress` message into the conversation with `triggerTurn: false`. A note never starts a turn, whether the coordinator is idle or busy; the model reads it at its next turn. The final result keeps waking the coordinator as before.
+- Through a nested chain (coordinator → goal-runner → planner) each hop forwards the note up as a status entry with its child's name in front, so the coordinator sees `planner: reading the schema` on the goal-runner's row.
+- A note is cut at 500 characters and its whitespace is flattened. The tool is added to every restricted child's allowlist, like `ask_user_question`.
 
 ### Asking questions
 
