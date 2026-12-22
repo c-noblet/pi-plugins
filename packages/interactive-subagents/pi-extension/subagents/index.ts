@@ -33,6 +33,7 @@ import {
   type RpcFrame,
   type RpcRunOutcome,
 } from "./rpc.ts";
+import { MAX_QUEUED_PER_SUBAGENT, createMessageQueue, withQueuedMessages } from "./message-queue.ts";
 import { PROGRESS_LINE_TTL_MS, PROGRESS_TOOL, encodeProgress, labelProgress, parseProgressFrame } from "./progress.ts";
 import {
   countSessionEntryLines,
@@ -904,6 +905,9 @@ interface RunningSubagent {
   interactive: boolean;
 }
 
+/** Messages sent with `noWake`, held per subagent name until the next message that starts a run. */
+const heldMessages = createMessageQueue();
+
 /** All currently running subagents, keyed by id. */
 const runningSubagents = new Map<string, RunningSubagent>();
 
@@ -1535,6 +1539,7 @@ export const __test__ = {
   resolveResultPresentation,
   resolveResumeLaunchBehavior,
   runningSubagents,
+  heldMessages,
   withRpcControlTools,
   forwardUpward,
   peekState,
@@ -2556,6 +2561,46 @@ function continueIdleChild(
   };
 }
 
+/** Known to this session: running, idle with a live process, or registered (cold). */
+function isKnownSubagent(
+  name: string,
+  ctx: { sessionManager: { getSessionDir(): string; getSessionId(): string } },
+): boolean {
+  if (Array.from(runningSubagents.values()).some((r) => r.name === name)) return true;
+  if (idleRpcChildren.has(name)) return true;
+  const artifactDir = getArtifactDir(ctx.sessionManager.getSessionDir(), ctx.sessionManager.getSessionId());
+  return resolveNameInRegistry(artifactDir, name) !== null;
+}
+
+type ToolReply = { content: Array<{ type: "text"; text: string }>; details: Record<string, unknown> };
+
+/**
+ * `noWake`: hold the message instead of starting a turn. A running child is
+ * already awake, so it gets the message as usual (nothing to suppress). An idle
+ * or finished child is not touched: the message waits in this process and is
+ * delivered in front of the next message that starts a run.
+ */
+function holdMessage(name: string, message: string): ToolReply {
+  const id = heldMessages.enqueue(name, message);
+  if (id === undefined) {
+    const err = `Not queued: "${name}" already has ${MAX_QUEUED_PER_SUBAGENT} held messages. Send a message without noWake to deliver them.`;
+    return { content: [{ type: "text", text: err }], details: { error: err, name } };
+  }
+  const count = heldMessages.peek(name).length;
+  return {
+    content: [
+      {
+        type: "text",
+        text:
+          `Message ${id} held for "${name}" (${count} held). Nothing was sent and no run started. ` +
+          `It is delivered in front of the next message you send to "${name}" without noWake. ` +
+          `Held messages live in this pi session only and are lost if it ends.`,
+      },
+    ],
+    details: { name, status: "held", messageId: id, held: count },
+  };
+}
+
 /** Auto-answer runs only in the top-level coordinator TUI and can be switched off. */
 const autoAnswer = createAutoAnswer<DialogAnswer>({
   list: () => pendingInputs.list(),
@@ -3095,6 +3140,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         "so the SAME name works whether the subagent is running or finished. If it has finished, your message resumes that session and continues it. " +
         "If it is still running, nothing is interrupted: the message is queued into the live run (`mode: \"steer\"`, the default, delivered after the current tool call; `mode: \"follow_up\"`, delivered when the run would otherwise stop). " +
         "A finished subagent whose process is still alive receives the message directly, without a restart. " +
+        "With `noWake: true` an idle or finished subagent is not woken: the message is held and delivered in front of your next message to it. " +
         "`name` and `message` are both required. " +
         "Fire-and-forget: when the sub-agent finishes, the harness AUTOMATICALLY delivers its result as a steer message that wakes you up. " +
         "DO NOT poll, sleep, tail logs, or read session files to detect completion — the harness handles delivery. " +
@@ -3118,6 +3164,12 @@ export default function subagentsExtension(pi: ExtensionAPI) {
               "Only for a RUNNING subagent. \"steer\" (default): delivered after the current tool call. \"follow_up\": delivered when the run would otherwise stop.",
           }),
         ),
+        noWake: Type.Optional(
+          Type.Boolean({
+            description:
+              "true: do not wake an idle or finished subagent. The message is held and delivered in front of your next message to it. A running subagent receives it as usual.",
+          }),
+        ),
       }),
 
       renderCall(args, theme) {
@@ -3138,6 +3190,17 @@ export default function subagentsExtension(pi: ExtensionAPI) {
               " " +
               theme.fg("toolTitle", theme.bold(details.name ?? "Resume")) +
               theme.fg("dim", details.reused ? " — continued (live process)" : " — resumed"),
+            0,
+            0,
+          );
+        }
+
+        if (details?.status === "held") {
+          return new Text(
+            theme.fg("accent", "○") +
+              " " +
+              theme.fg("toolTitle", theme.bold(details.name ?? "Subagent")) +
+              theme.fg("dim", ` — held (${details.held})`),
             0,
             0,
           );
@@ -3168,15 +3231,29 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 
         const runningMatch = Array.from(runningSubagents.values()).find((r) => r.name === requestedName);
 
-        // A running subagent is steered in place: no interruption, no restart.
-        if (runningMatch) {
-          return deliverToRunningRpc(runningMatch, runningMatch.rpc, params.message, params.mode ?? "steer");
+        if (params.noWake && !runningMatch) {
+          if (!isKnownSubagent(requestedName, ctx)) return resumeSubagentSession(pi, ctx, requestedName, params.message);
+          return holdMessage(requestedName, params.message);
         }
-        const idle = takeIdleChild(requestedName);
-        if (idle) return continueIdleChild(pi, idle, params.message);
 
-        // Cold resume of a finished session by name.
-        return resumeSubagentSession(pi, ctx, requestedName, params.message);
+        // Messages held by earlier noWake calls go in front of this one.
+        const held = heldMessages.peek(requestedName);
+        const text = withQueuedMessages(held, params.message);
+        const delivered = async (): Promise<ToolReply> => {
+          // A running subagent is steered in place: no interruption, no restart.
+          if (runningMatch) return deliverToRunningRpc(runningMatch, runningMatch.rpc, text, params.mode ?? "steer");
+          const idle = takeIdleChild(requestedName);
+          if (idle) return continueIdleChild(pi, idle, text);
+
+          // Cold resume of a finished session by name.
+          return resumeSubagentSession(pi, ctx, requestedName, text);
+        };
+        const reply = await delivered();
+        if (reply.details.error === undefined && held.length > 0) {
+          heldMessages.clear(requestedName);
+          reply.details.deliveredHeld = held.length;
+        }
+        return reply;
       },
     });
 
