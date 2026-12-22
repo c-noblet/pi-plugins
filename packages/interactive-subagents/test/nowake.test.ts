@@ -16,7 +16,7 @@ describe("message queue", () => {
     queue.enqueue("y", "other");
     assert.notEqual(a, b);
     assert.deepEqual(queue.peek("x").map((m) => m.text), ["one", "two"]);
-    assert.equal(queue.clear("x"), 2);
+    assert.equal(queue.release("x"), 2);
     assert.deepEqual(queue.peek("x"), []);
     assert.equal(queue.peek("y").length, 1);
   });

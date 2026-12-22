@@ -34,7 +34,7 @@ import {
   type RpcRunOutcome,
 } from "./rpc.ts";
 import { resolveToolExposure } from "./tool-exposure.ts";
-import { MAX_QUEUED_PER_SUBAGENT, createMessageQueue, withQueuedMessages } from "./message-queue.ts";
+import { MAX_QUEUED_PER_SUBAGENT, createMessageQueue, withQueuedMessages, type SupersedeOutcome } from "./message-queue.ts";
 import { PROGRESS_LINE_TTL_MS, PROGRESS_TOOL, encodeProgress, labelProgress, parseProgressFrame } from "./progress.ts";
 import {
   countSessionEntryLines,
@@ -822,13 +822,17 @@ function formatWidgetRightLabel(snapshot: StatusSnapshot): string {
 function resolveResultPresentation(
   result: Pick<
     SubagentResult,
-    "exitCode" | "elapsed" | "summary" | "sessionFile" | "sessionId" | "errorMessage"
+    "exitCode" | "elapsed" | "summary" | "sessionFile" | "sessionId" | "errorMessage" | "error"
   >,
   name: string,
 ): string {
   // Name is the persistent handle: the same name steers a running subagent or
   // resumes a finished one, so follow-ups always reference it.
   const sessionRef = `\n\nFollow up with subagent_message({ name: "${name}", message: "…" })`;
+
+  if (result.error === CANCELLED) {
+    return `Sub-agent "${name}" cancelled (${formatElapsed(result.elapsed)}).\n\nStopped on request. Its session is kept.${sessionRef}`;
+  }
 
   if (result.errorMessage) {
     // Auto-retry exhausted or other agent-loop error. The subagent did not
@@ -848,6 +852,9 @@ function resolveResultPresentation(
     ? `Sub-agent "${name}" failed (exit code ${result.exitCode}).\n\n${result.summary}${sessionRef}`
     : `Sub-agent "${name}" completed (${formatElapsed(result.elapsed)}).\n\n${result.summary}${sessionRef}`;
 }
+
+/** `SubagentResult.error` of a run that was cancelled (`cancel: true`, or the session shutting down). */
+const CANCELLED = "cancelled";
 
 /**
  * Result from running a single subagent.
@@ -908,6 +915,8 @@ interface RunningSubagent {
 
 /** Messages sent with `noWake`, held per subagent name until the next message that starts a run. */
 const heldMessages = createMessageQueue();
+/** How much of a replaced message is quoted back to the child. */
+const SUPERSEDE_SNIPPET_CHARS = 80;
 
 /** All currently running subagents, keyed by id. */
 const runningSubagents = new Map<string, RunningSubagent>();
@@ -2241,7 +2250,7 @@ async function watchSubagent(
         summary: "Subagent cancelled.",
         exitCode: 1,
         elapsed: Math.floor((Date.now() - startTime) / 1000),
-        error: "cancelled",
+        error: CANCELLED,
         sessionFile,
       };
     }
@@ -2282,15 +2291,7 @@ async function resumeSubagentSession(
     ctx.sessionManager.getSessionId(),
   );
   const entry = resolveNameInRegistry(parentArtifactDir, requestedName);
-  if (!entry) {
-    const known = Object.keys(readNameRegistry(parentArtifactDir));
-    const err =
-      `No subagent named "${requestedName}" in this session. ` +
-      (known.length > 0
-        ? `Known subagents: ${known.join(", ")}.`
-        : "No subagents have been spawned in this session yet.");
-    return { content: [{ type: "text" as const, text: err }], details: { error: err } };
-  }
+  if (!entry) return unknownSubagentReply(requestedName, parentArtifactDir);
 
   const sessionPath = entry.sessionFile;
   if (!sessionPath || !existsSync(sessionPath)) {
@@ -2441,6 +2442,7 @@ function trackFollowUp(
       updateWidget();
       const allEntries = getNewEntries(sessionPath, entryCountBefore);
       const summary =
+        (result.error === CANCELLED ? "Subagent cancelled." : undefined) ??
         findLastAssistantMessage(allEntries) ??
         (result.errorMessage
           ? `Subagent error: ${result.errorMessage}`
@@ -2465,6 +2467,7 @@ function trackFollowUp(
             sessionFile: sessionPath,
             sessionId: resumedSessionId,
             ...(result.errorMessage ? { errorMessage: result.errorMessage } : {}),
+            ...(result.error === CANCELLED ? { cancelled: true } : {}),
           },
         },
         { triggerTurn: true, deliverAs: "steer" },
@@ -2573,6 +2576,15 @@ function isKnownSubagent(
   return resolveNameInRegistry(artifactDir, name) !== null;
 }
 
+/** The refusal for a name this session has never spawned, listing the known ones. */
+function unknownSubagentReply(name: string, artifactDir: string): ToolReply {
+  const known = Object.keys(readNameRegistry(artifactDir));
+  const err =
+    `No subagent named "${name}" in this session. ` +
+    (known.length > 0 ? `Known subagents: ${known.join(", ")}.` : "No subagents have been spawned in this session yet.");
+  return { content: [{ type: "text", text: err }], details: { error: err } };
+}
+
 type ToolReply = { content: Array<{ type: "text"; text: string }>; details: Record<string, unknown> };
 
 /**
@@ -2599,6 +2611,105 @@ function holdMessage(name: string, message: string): ToolReply {
       },
     ],
     details: { name, status: "held", messageId: id, held: count },
+  };
+}
+
+/** What the child reads when the message it may already have seen is replaced. */
+function withSupersedeNote(message: string, supersede: { outcome: SupersedeOutcome; text?: string } | undefined): string {
+  if (supersede?.outcome !== "cancellation_requested") return message;
+  const snippet = oneLine(supersede.text ?? "", SUPERSEDE_SNIPPET_CHARS);
+  return `[This message replaces my earlier message "${snippet}". If you already acted on it, treat this one as the correction.]\n${message}`;
+}
+
+/** The sentence the coordinator reads about what `supersedes` did. */
+function describeSupersede(id: string, outcome: SupersedeOutcome): string {
+  if (outcome === "dropped") return `Message ${id} was still held: it is dropped and will not be delivered.`;
+  if (outcome === "cancellation_requested") {
+    return `cancellation_requested: message ${id} had already been delivered to the subagent and cannot be taken back. The new message tells it that it replaces the earlier one.`;
+  }
+  return `Message ${id} is not known for this subagent: nothing was dropped.`;
+}
+
+/** Deliver `message` (running child, idle process, or cold resume), or hold it for `noWake`. */
+async function sendOrHold(
+  pi: ExtensionAPI,
+  ctx: { sessionManager: { getSessionDir(): string; getSessionId(): string } },
+  name: string,
+  message: string,
+  params: { mode?: "steer" | "follow_up"; noWake?: boolean },
+): Promise<ToolReply> {
+  const runningMatch = Array.from(runningSubagents.values()).find((r) => r.name === name);
+
+  if (params.noWake && !runningMatch) {
+    if (!isKnownSubagent(name, ctx)) {
+      return unknownSubagentReply(name, getArtifactDir(ctx.sessionManager.getSessionDir(), ctx.sessionManager.getSessionId()));
+    }
+    return holdMessage(name, message);
+  }
+
+  // Messages held by earlier noWake calls go in front of this one.
+  const held = heldMessages.peek(name);
+  const text = withQueuedMessages(held, message);
+  const reply = await (async (): Promise<ToolReply> => {
+    // A running subagent is steered in place: no interruption, no restart.
+    if (runningMatch) return deliverToRunningRpc(runningMatch, runningMatch.rpc, text, params.mode ?? "steer");
+    const idle = takeIdleChild(name);
+    if (idle) return continueIdleChild(pi, idle, text);
+
+    // Cold resume of a finished session by name.
+    return resumeSubagentSession(pi, ctx, name, text);
+  })();
+
+  if (reply.details.error !== undefined) return reply;
+  if (held.length > 0) {
+    heldMessages.release(name);
+    reply.details.deliveredHeld = held.length;
+  }
+  reply.details.messageId = heldMessages.recordDelivered(name, message);
+  return reply;
+}
+
+/**
+ * `cancel: true`. A running child is aborted through its watcher: the run ends
+ * as `cancelled`, the process is stopped (the normal cleanup) and the result
+ * arrives as one `subagent_result`. The session file stays, so a later message
+ * cold-resumes it. An idle or finished child has nothing to cancel; only its
+ * held messages are thrown away.
+ */
+function cancelSubagent(
+  name: string,
+  params: { message?: string },
+  ctx: { sessionManager: { getSessionDir(): string; getSessionId(): string } },
+): ToolReply {
+  if (params.message?.trim()) {
+    const err = "`cancel` cannot be combined with `message`: cancel first, then send the new message.";
+    return { content: [{ type: "text", text: err }], details: { error: err, name } };
+  }
+  if (!isKnownSubagent(name, ctx)) {
+    return unknownSubagentReply(name, getArtifactDir(ctx.sessionManager.getSessionDir(), ctx.sessionManager.getSessionId()));
+  }
+
+  const dropped = heldMessages.discard(name);
+  const droppedText = dropped > 0 ? ` ${dropped} held message(s) were dropped.` : "";
+  const running = Array.from(runningSubagents.values()).find((r) => r.name === name);
+  if (!running) {
+    return {
+      content: [{ type: "text", text: `"${name}" is not running: nothing to cancel.${droppedText}` }],
+      details: { name, status: "idle", droppedHeld: dropped },
+    };
+  }
+
+  running.abortController?.abort();
+  return {
+    content: [
+      {
+        type: "text",
+        text:
+          `Cancelling "${name}": its run is aborted and its process stopped. The result arrives as one steer message with status cancelled. ` +
+          `Its session is kept: a later subagent_message resumes it.${droppedText}`,
+      },
+    ],
+    details: { id: running.id, name, status: "cancelling", droppedHeld: dropped },
   };
 }
 
@@ -2978,6 +3089,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
                   sessionFile: result.sessionFile,
                   ...(result.sessionId ? { sessionId: result.sessionId } : {}),
                   ...(result.errorMessage ? { errorMessage: result.errorMessage } : {}),
+                  ...(result.error === CANCELLED ? { cancelled: true } : {}),
                   ...(result.stats ? { stats: result.stats } : {}),
                 },
               },
@@ -3146,7 +3258,8 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         "If it is still running, nothing is interrupted: the message is queued into the live run (`mode: \"steer\"`, the default, delivered after the current tool call; `mode: \"follow_up\"`, delivered when the run would otherwise stop). " +
         "A finished subagent whose process is still alive receives the message directly, without a restart. " +
         "With `noWake: true` an idle or finished subagent is not woken: the message is held and delivered in front of your next message to it. " +
-        "`name` and `message` are both required. " +
+        "`cancel: true` stops a running subagent (result: `cancelled`); `supersedes: <messageId>` replaces an earlier message that is still held. " +
+        "`name` is required, and `message` unless you cancel. " +
         "Fire-and-forget: when the sub-agent finishes, the harness AUTOMATICALLY delivers its result as a steer message that wakes you up. " +
         "DO NOT poll, sleep, tail logs, or read session files to detect completion — the harness handles delivery. " +
         "DO NOT fabricate or assume results. After calling, either end your turn or work on other independent tasks.",
@@ -3159,14 +3272,28 @@ export default function subagentsExtension(pi: ExtensionAPI) {
           description:
             "Exact display name of the subagent. Steers it if it is still running; resumes its session if it has finished.",
         }),
-        message: Type.String({
-          description:
-            "The message to deliver as the next turn: a redirection for a running subagent, or the next task for a finished one.",
-        }),
+        message: Type.Optional(
+          Type.String({
+            description:
+              "The message to deliver as the next turn: a redirection for a running subagent, or the next task for a finished one. Required unless `cancel` is true.",
+          }),
+        ),
         mode: Type.Optional(
           Type.Union([Type.Literal("steer"), Type.Literal("follow_up")], {
             description:
               "Only for a RUNNING subagent. \"steer\" (default): delivered after the current tool call. \"follow_up\": delivered when the run would otherwise stop.",
+          }),
+        ),
+        cancel: Type.Optional(
+          Type.Boolean({
+            description:
+              "true: stop a RUNNING subagent (abort, then cleanup). Its result arrives as `cancelled`. Its session is kept. Cannot be combined with `message`.",
+          }),
+        ),
+        supersedes: Type.Optional(
+          Type.String({
+            description:
+              "The `messageId` of an earlier message to this subagent that this one replaces. If it is still held (noWake) it is dropped. If it was already delivered it cannot be taken back: the reply says `cancellation_requested` and the child is told this message replaces it.",
           }),
         ),
         noWake: Type.Optional(
@@ -3234,29 +3361,22 @@ export default function subagentsExtension(pi: ExtensionAPI) {
           return { content: [{ type: "text" as const, text: err }], details: { error: err } };
         }
 
-        const runningMatch = Array.from(runningSubagents.values()).find((r) => r.name === requestedName);
+        if (params.cancel) return cancelSubagent(requestedName, params, ctx);
 
-        if (params.noWake && !runningMatch) {
-          if (!isKnownSubagent(requestedName, ctx)) return resumeSubagentSession(pi, ctx, requestedName, params.message);
-          return holdMessage(requestedName, params.message);
+        const original = params.message?.trim();
+        if (!original) {
+          const err = "Provide `message`, or `cancel: true` to stop the subagent.";
+          return { content: [{ type: "text" as const, text: err }], details: { error: err } };
         }
 
-        // Messages held by earlier noWake calls go in front of this one.
-        const held = heldMessages.peek(requestedName);
-        const text = withQueuedMessages(held, params.message);
-        const delivered = async (): Promise<ToolReply> => {
-          // A running subagent is steered in place: no interruption, no restart.
-          if (runningMatch) return deliverToRunningRpc(runningMatch, runningMatch.rpc, text, params.mode ?? "steer");
-          const idle = takeIdleChild(requestedName);
-          if (idle) return continueIdleChild(pi, idle, text);
+        // `supersedes` first: a held message must not be flushed in front of its own replacement.
+        const supersede = params.supersedes ? heldMessages.supersede(requestedName, params.supersedes) : undefined;
+        const message = withSupersedeNote(params.message ?? original, supersede);
 
-          // Cold resume of a finished session by name.
-          return resumeSubagentSession(pi, ctx, requestedName, text);
-        };
-        const reply = await delivered();
-        if (reply.details.error === undefined && held.length > 0) {
-          heldMessages.clear(requestedName);
-          reply.details.deliveredHeld = held.length;
+        const reply = await sendOrHold(pi, ctx, requestedName, message, params);
+        if (params.supersedes && supersede) {
+          reply.details.supersedes = { id: params.supersedes, outcome: supersede.outcome };
+          reply.content = [{ type: "text", text: `${reply.content[0]?.text ?? ""}\n${describeSupersede(params.supersedes, supersede.outcome)}` }];
         }
         return reply;
       },
@@ -3397,7 +3517,8 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         const name = details.name ?? "subagent";
         const exitCode = details.exitCode ?? 0;
         const errorMessage = typeof details.errorMessage === "string" ? details.errorMessage : "";
-        const failed = exitCode !== 0 || !!errorMessage;
+        const cancelled = details.cancelled === true;
+        const failed = !cancelled && (exitCode !== 0 || !!errorMessage);
         const elapsed = details.elapsed != null ? formatElapsed(details.elapsed) : "?";
         const bgFn = failed
           ? (text: string) => theme.bg("toolErrorBg", text)
@@ -3411,7 +3532,9 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         // Success: icon already conveys "completed", so show "N tools · duration"
         // like the in-process extension. Failure: surface the failure reason.
         let header: string;
-        if (failed) {
+        if (cancelled) {
+          header = `${titleSegment}${theme.fg("warning", "cancelled")} ${theme.fg("dim", `· ${elapsed}`)}`;
+        } else if (failed) {
           const reason = errorMessage ? "failed (provider/agent error)" : `failed (exit ${exitCode})`;
           header = `${titleSegment}${theme.fg("error", reason)} ${theme.fg("dim", `· ${elapsed}`)}`;
         } else {
@@ -3441,6 +3564,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
           .replace(/\n\nAnswer it by calling subagent_message[\s\S]+$/, "")
           .replace(/\n\nFollow up with subagent_message[\s\S]+$/, "")
           .replace(`Sub-agent "${name}" completed (${elapsed}).\n\n`, "")
+          .replace(`Sub-agent "${name}" cancelled (${elapsed}).\n\n`, "")
           .replace(`Sub-agent "${name}" failed (exit code ${exitCode}).\n\n`, "")
           .replace(`Sub-agent "${name}" asked a question and closed (${elapsed}):\n\n`, "")
           .replace(

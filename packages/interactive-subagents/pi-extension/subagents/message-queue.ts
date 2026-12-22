@@ -18,18 +18,45 @@ export interface QueuedMessage {
   text: string;
 }
 
+/**
+ * What `supersedes` did to the earlier message:
+ * - `dropped`: it was still held, so it is gone and will never be delivered.
+ * - `cancellation_requested`: it had already been delivered to the child; it cannot be taken back.
+ *   The caller says so and sends the new message as a correction.
+ * - `unknown`: no such message for this subagent.
+ */
+export type SupersedeOutcome = "dropped" | "cancellation_requested" | "unknown";
+
 export interface MessageQueue {
   /** Hold a message. Returns its id, or undefined when the subagent's queue is full. */
   enqueue(name: string, text: string): string | undefined;
+  /** Note a message that went straight to the child. Returns its id. */
+  recordDelivered(name: string, text: string): string;
   /** The held messages for `name`, oldest first, without removing them. */
   peek(name: string): QueuedMessage[];
-  /** Forget the held messages for `name` (after they were delivered, or the run was cancelled). Returns how many. */
-  clear(name: string): number;
+  /** The held messages were delivered: they leave the queue and count as delivered. Returns how many. */
+  release(name: string): number;
+  /** Throw away the held messages for `name` (its run was cancelled). Returns how many. */
+  discard(name: string): number;
+  /** Drop message `id` if it is still held; otherwise say why not. `text` is the earlier message, when known. */
+  supersede(name: string, id: string): { outcome: SupersedeOutcome; text?: string };
 }
+
+/** Delivered messages remembered for `supersedes`; the oldest are forgotten past this. */
+const MAX_REMEMBERED = 200;
 
 export function createMessageQueue(): MessageQueue {
   const held = new Map<string, QueuedMessage[]>();
+  const delivered = new Map<string, { name: string; text: string }>();
   let counter = 0;
+
+  function remember(id: string, name: string, text: string) {
+    delivered.set(id, { name, text });
+    if (delivered.size > MAX_REMEMBERED) {
+      const oldest = delivered.keys().next().value;
+      if (oldest !== undefined) delivered.delete(oldest);
+    }
+  }
 
   return {
     enqueue(name, text) {
@@ -40,11 +67,35 @@ export function createMessageQueue(): MessageQueue {
       held.set(name, [...list, { id, text }]);
       return id;
     },
+    recordDelivered(name, text) {
+      counter += 1;
+      const id = `m${counter}`;
+      remember(id, name, text);
+      return id;
+    },
     peek: (name) => held.get(name) ?? [],
-    clear(name) {
+    release(name) {
+      const list = held.get(name) ?? [];
+      for (const entry of list) remember(entry.id, name, entry.text);
+      held.delete(name);
+      return list.length;
+    },
+    discard(name) {
       const count = held.get(name)?.length ?? 0;
       held.delete(name);
       return count;
+    },
+    supersede(name, id) {
+      const list = held.get(name) ?? [];
+      if (list.some((entry) => entry.id === id)) {
+        const rest = list.filter((entry) => entry.id !== id);
+        if (rest.length > 0) held.set(name, rest);
+        else held.delete(name);
+        return { outcome: "dropped" };
+      }
+      const earlier = delivered.get(id);
+      if (earlier && earlier.name === name) return { outcome: "cancellation_requested", text: earlier.text };
+      return { outcome: "unknown" };
     },
   };
 }

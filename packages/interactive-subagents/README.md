@@ -29,7 +29,7 @@ Spawn several in parallel; they run concurrently and steer results back independ
 - **Environment a child receives.** The whole coordinator environment, provider API keys and tokens included (the child needs them to call its model, and they are not filtered by policy), plus `PI_CODING_AGENT_DIR`, `PI_SUBAGENT_NAME`, `PI_SUBAGENT_SESSION`, `PI_SUBAGENT_ID`, `PI_SUBAGENT_ACTIVITY_FILE` and `PI_SUBAGENT_PROXY_TOOLS`. `PI_SUBAGENT_ALLOWED` and `PI_SUBAGENT_AGENT` are never inherited: they are set from the child's own agent file (spawn list, agent name) or absent. A child with `bash` can read the rest, so give `bash` only to agents you trust with those secrets.
 - **Launch warnings.** A tool in an agent's list whose extension file is missing, or an unreadable `settings.json` (which hides the model's provider extension), is not dropped silently: the coordinator shows a warning and writes `[subagent launch] MISSING tool extension: <tool> <path>` (or `UNREADABLE settings: …`) at the top of the child's log.
 
-Limits: no `/subagents` command and no attach; the in-widget peek is described below.
+Limits: held (`noWake`) messages and message ids live in the coordinator's memory only, at most 20 held per child; a progress note is cut at 500 characters and shown for 60 seconds; no `/subagents` command and no attach; the in-widget peek is described below.
 
 ## Stale extension alert
 
@@ -69,7 +69,7 @@ The Subagents box can expand a row in place to show that child's conversation, l
 | Tool | Description |
 | --- | --- |
 | `subagent` | Spawn a sub-agent as a `pi --mode rpc` child (async) |
-| `subagent_message` | Message a sub-agent by name: steers or queues into the live run, or resumes a finished one |
+| `subagent_message` | Message a sub-agent by name: steers or queues into the live run, or resumes a finished one. Options: `noWake`, `cancel`, `supersedes` (see [Messaging](#messaging)) |
 | `subagents_list` | List available agent definitions |
 | `subagent_answer` | Read or answer the question a sub-agent is blocked on |
 | `report_progress` | *(sub-agent sessions)* Tell the parent what you are doing, without stopping (see [Progress updates](#progress-updates)) |
@@ -108,6 +108,9 @@ subagent_message({ name: "scout", message: "Also check the auth middleware" });
 - **Finished** — the session is resumed with the message as the follow-up task, like a fresh spawn: fire-and-forget, always autonomous, result steered back later. The resumed run reclaims its original name.
 
 - **`noWake: true`** — do not wake an idle or finished child. A running child is already awake and gets the message as usual (`status: "queued"`). For a finished child, whether its process is still alive or already gone (cold), nothing is sent and no process starts: the message is held in the coordinator (`status: "held"`, with a `messageId`) and delivered in front of the next `subagent_message` to that name that does start or continue a run, as numbered `[held message i of n]` paragraphs before the new text. Limits: held messages live in the memory of the pi session only (lost on exit or restart, nothing is written to the child's session file), at most 20 per child, and a name that is unknown is refused as without `noWake`. If the delivery fails (for example a missing session file) the held messages stay queued.
+
+- **`cancel: true`** — stops a RUNNING child: the run is aborted, the process stopped through the normal cleanup (abort, stdin EOF, SIGTERM, SIGKILL) and one `subagent_result` arrives with `cancelled: true` (text `Sub-agent "x" cancelled`, not a failure). The tool reply is `status: "cancelling"`. The session file is kept: a later `subagent_message` cold-resumes it. For an idle or finished child there is nothing to cancel (`status: "idle"`); only its held messages are dropped. `cancel` cannot be combined with `message`. A cancelled subagent's own children are not cancelled one by one: they are stopped when it shuts down.
+- **`supersedes: "<messageId>"`** — every accepted message returns a `messageId` (`m1`, `m2`, …). Passing it on a new message to the same child replaces the earlier one. A message still held by `noWake` is dropped and never delivered (`supersedes.outcome: "dropped"`). A message already delivered (steered into a running child, or flushed with a later message) cannot be withdrawn: the outcome is `cancellation_requested`, the reply says so, and the new message reaches the child with a first line saying it replaces the earlier one (quoted, 80 characters), so the child can treat it as a correction. An id that is unknown for that child gives `unknown`; the new message is still sent. The ids are remembered in memory, the last 200 delivered ones.
 
 Every spawn records name → session file in `artifacts/<sessionId>/subagent-registry.json`, so names stay addressable across pi restarts. A nested sub-agent that spawns children gets its own registry keyed by its own session id. Resume is refused with a clear error (listing known names) if the name isn't registered, the session file is gone, or the session predates sandboxed resume.
 
