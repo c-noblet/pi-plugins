@@ -9,7 +9,7 @@
   "private": false,
   "type": "module",
   "scripts": {
-    "test": "node --import ./test/setup.mjs --test test/test.ts test/rpc.test.ts test/human-input.test.ts test/nested.test.ts test/auto-answer.test.ts test/proxy.test.ts test/peek.test.ts test/real-tools.test.ts test/stale.test.ts test/progress.test.ts test/nowake.test.ts"
+    "test": "node --import ./test/setup.mjs --test test/test.ts test/rpc.test.ts test/human-input.test.ts test/nested.test.ts test/auto-answer.test.ts test/proxy.test.ts test/peek.test.ts test/real-tools.test.ts test/stale.test.ts test/progress.test.ts test/nowake.test.ts test/tool-exposure.test.ts"
   },
   "peerDependencies": {
     "@mariozechner/pi-coding-agent": "*",

@@ -41,9 +41,9 @@ export const PEEK_LINES_ENV_VAR = "PI_SUBAGENT_PEEK_LINES";
 export const DEFAULT_PEEK_KEY = "ctrl+alt+w";
 export const PEEK_KEY_ENV_VAR = "PI_SUBAGENT_PEEK_KEY";
 
-const CONFIG_PATH = join(dirname(fileURLToPath(import.meta.url)), "../..", "config.json");
+export const CONFIG_PATH = join(dirname(fileURLToPath(import.meta.url)), "../..", "config.json");
 
-function readConfigValue(path: string, key: string): unknown {
+export function readConfigValue(path: string, key: string): unknown {
   try {
     const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
     return parsed !== null && typeof parsed === "object" ? (parsed as Record<string, unknown>)[key] : undefined;

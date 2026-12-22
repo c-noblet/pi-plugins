@@ -33,6 +33,7 @@ import {
   type RpcFrame,
   type RpcRunOutcome,
 } from "./rpc.ts";
+import { resolveToolExposure } from "./tool-exposure.ts";
 import { MAX_QUEUED_PER_SUBAGENT, createMessageQueue, withQueuedMessages } from "./message-queue.ts";
 import { PROGRESS_LINE_TTL_MS, PROGRESS_TOOL, encodeProgress, labelProgress, parseProgressFrame } from "./progress.ts";
 import {
@@ -2725,6 +2726,10 @@ async function askHuman(ctx: ExtensionContext, input: PendingInput, signal?: Abo
 
 export default function subagentsExtension(pi: ExtensionAPI) {
   latestPi = pi;
+  // `deferred`: the model does not see these tools; codemode scripts reach them (see tool-exposure.ts).
+  const exposure = resolveToolExposure();
+  const registerTool: ExtensionAPI["registerTool"] = (definition) =>
+    pi.registerTool(exposure === "deferred" ? { ...definition, exposure: "deferred" } : definition);
   configureProxyTools();
   // Capture the UI context for widget updates
   pi.on("session_start", (_event, ctx) => {
@@ -2795,7 +2800,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
   // + explicit -e). See launchSubagent().
 
   // ── subagent tool ──
-  pi.registerTool({
+  registerTool({
       name: "subagent",
       label: "Subagent",
       description:
@@ -3077,7 +3082,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
     });
 
   // ── subagents_list tool ──
-  pi.registerTool({
+  registerTool({
       name: "subagents_list",
       label: "List Subagents",
       description:
@@ -3132,7 +3137,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 
 
   // ── subagent_message tool ──
-  pi.registerTool({
+  registerTool({
       name: "subagent_message",
       label: "Message Subagent",
       description:
@@ -3258,7 +3263,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
     });
 
   // ── subagent_answer tool ──
-  pi.registerTool({
+  registerTool({
     name: "subagent_answer",
     label: "Answer Subagent",
     description:

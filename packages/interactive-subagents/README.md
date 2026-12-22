@@ -257,13 +257,16 @@ Status display is configured via `config.json` in the extension directory (copy 
 {
   "status": { "enabled": true },
   "autoAnswer": true,
-  "peekKey": "ctrl+alt+w"
+  "peekKey": "ctrl+alt+w",
+  "toolExposure": "direct"
 }
 ```
 
+`toolExposure` (`"direct"` by default, or `"deferred"`) decides how the coordinator's tools (`subagent`, `subagent_message`, `subagents_list`, `subagent_answer`) reach the model. `deferred` registers them with pi's `exposure: "deferred"`: they are left out of the tool list in each request (fewer prompt tokens) and the model calls them from a `codemode` script (`await tools.subagent({ agent: "scout", task: "…" })`) or finds them with `tool_search`. This needs pi 1.11 or later, where `registerTool` accepts `exposure`, and the `codemode` tool being active; without it a deferred tool is unreachable for the model, so keep `direct` there. Subagent children always use `direct`: their tool list is an explicit allowlist and they have no codemode. The extension's own guidance in the tool descriptions is unchanged; the model reads it through `api("subagent")` in codemode. Not verified in a live session yet: the unit tests check the registration only.
+
 `needs_input` rows (an rpc child blocked on a question) are always drawn, even with `status.enabled` false.
 
-Env overrides (win over `config.json`): `PI_SUBAGENT_STATUS_ENABLED` (true/false), `PI_SUBAGENT_STATUS_LINE_LIMIT` (integer ≥ 1), `PI_SUBAGENT_AUTO_ANSWER` (`0` to disable), `PI_SUBAGENT_PEEK_KEY` (focus shortcut, default `ctrl+alt+w`), `PI_SUBAGENT_RPC_IDLE_TTL_MS` (milliseconds, default 600000). Invalid values are ignored. See `.env.example` at the repo root.
+Env overrides (win over `config.json`): `PI_SUBAGENT_STATUS_ENABLED` (true/false), `PI_SUBAGENT_STATUS_LINE_LIMIT` (integer ≥ 1), `PI_SUBAGENT_AUTO_ANSWER` (`0` to disable), `PI_SUBAGENT_PEEK_KEY` (focus shortcut, default `ctrl+alt+w`), `PI_SUBAGENT_TOOL_EXPOSURE` (`direct` or `deferred`), `PI_SUBAGENT_RPC_IDLE_TTL_MS` (milliseconds, default 600000). Invalid values are ignored. See `.env.example` at the repo root.
 
 ## Requirements
 
