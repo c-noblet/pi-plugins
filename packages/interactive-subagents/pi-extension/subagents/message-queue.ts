@@ -38,6 +38,8 @@ export interface MessageQueue {
   release(name: string, ids: string[]): number;
   /** Throw away the held messages for `name` (its run was cancelled). Returns how many. */
   discard(name: string): number;
+  /** What `supersede` would do for `id`, without doing it. */
+  lookup(name: string, id: string): { outcome: SupersedeOutcome; text?: string };
   /** Drop message `id` if it is still held; otherwise say why not. `text` is the earlier message, when known. */
   supersede(name: string, id: string): { outcome: SupersedeOutcome; text?: string };
 }
@@ -93,17 +95,27 @@ export function createMessageQueue(): MessageQueue {
       held.delete(name);
       return count;
     },
-    supersede(name, id) {
-      const list = held.get(name) ?? [];
-      if (list.some((entry) => entry.id === id)) {
-        const rest = list.filter((entry) => entry.id !== id);
-        if (rest.length > 0) held.set(name, rest);
-        else held.delete(name);
+    lookup(name, id) {
+      if ((held.get(name) ?? []).some((entry) => entry.id === id)) {
         return { outcome: "dropped" };
       }
       const earlier = delivered.get(id);
-      if (earlier && earlier.name === name) return { outcome: "cancellation_requested", text: earlier.text };
+      if (earlier && earlier.name === name) {
+        return { outcome: "cancellation_requested", text: earlier.text };
+      }
       return { outcome: "unknown" };
+    },
+    supersede(name, id) {
+      const result = this.lookup(name, id);
+      if (result.outcome === "dropped") {
+        const rest = (held.get(name) ?? []).filter((entry) => entry.id !== id);
+        if (rest.length > 0) {
+          held.set(name, rest);
+        } else {
+          held.delete(name);
+        }
+      }
+      return result;
     },
   };
 }

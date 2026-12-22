@@ -2630,13 +2630,19 @@ function describeSupersede(id: string, outcome: SupersedeOutcome): string {
   return `Message ${id} is not known for this subagent: nothing was dropped.`;
 }
 
+/** The refusal for a message sent to a child whose cancellation is under way. */
+function cancellingReply(name: string): ToolReply {
+  const err = `"${name}" is being cancelled: the message was not delivered. Wait for the cancelled result, then send it to resume the session.`;
+  return { content: [{ type: "text", text: err }], details: { error: err, name, status: "cancelling" } };
+}
+
 /** Deliver `message` (running child, idle process, or cold resume), or hold it for `noWake`. */
 async function sendOrHold(
   pi: ExtensionAPI,
   ctx: { sessionManager: { getSessionDir(): string; getSessionId(): string } },
   name: string,
   message: string,
-  params: { mode?: "steer" | "follow_up"; noWake?: boolean },
+  params: { mode?: "steer" | "follow_up"; noWake?: boolean; skipHeldId?: string },
 ): Promise<ToolReply> {
   const runningMatch = Array.from(runningSubagents.values()).find((r) => r.name === name);
 
@@ -2648,11 +2654,17 @@ async function sendOrHold(
   }
 
   // Messages held by earlier noWake calls go in front of this one.
-  const held = heldMessages.peek(name);
+  // A message about to be superseded is not flushed in front of its own replacement.
+  const held = heldMessages.peek(name).filter((entry) => entry.id !== params.skipHeldId);
   const text = withQueuedMessages(held, message);
+  if (runningMatch?.abortController?.signal.aborted) {
+    return cancellingReply(runningMatch.name);
+  }
   const reply = await (async (): Promise<ToolReply> => {
     // A running subagent is steered in place: no interruption, no restart.
-    if (runningMatch) return deliverToRunningRpc(runningMatch, runningMatch.rpc, text, params.mode ?? "steer");
+    if (runningMatch) {
+      return deliverToRunningRpc(runningMatch, runningMatch.rpc, text, params.mode ?? "steer");
+    }
     const idle = takeIdleChild(name);
     if (idle) return continueIdleChild(pi, idle, text);
 
@@ -2660,7 +2672,15 @@ async function sendOrHold(
     return resumeSubagentSession(pi, ctx, name, text);
   })();
 
-  if (reply.details.error !== undefined) return reply;
+  if (reply.details.error !== undefined) {
+    return reply;
+  }
+  if (runningMatch?.abortController?.signal.aborted) {
+    // Cancelled while the message was in flight: it most likely died with the process.
+    reply.content = [{ type: "text", text: `${reply.content[0]?.text ?? ""}\nWarning: "${name}" was cancelled while this was delivered, so the child may never act on it. Send it again after the cancellation to resume the session.` }];
+    reply.details.cancelledDuringDelivery = true;
+    return reply;
+  }
   if (held.length > 0) {
     heldMessages.release(name, held.map((entry) => entry.id));
     reply.details.deliveredHeld = held.length;
@@ -2699,7 +2719,11 @@ function cancelSubagent(
     };
   }
 
-  running.abortController?.abort();
+  if (!running.abortController) {
+    const err = `"${name}" is still starting, so it cannot be cancelled yet. Nothing was aborted: try again in a moment.`;
+    return { content: [{ type: "text", text: err }], details: { error: err, id: running.id, name, droppedHeld: dropped } };
+  }
+  running.abortController.abort();
   return {
     content: [
       {
@@ -3370,11 +3394,16 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         }
 
         // `supersedes` first: a held message must not be flushed in front of its own replacement.
-        const supersede = params.supersedes ? heldMessages.supersede(requestedName, params.supersedes) : undefined;
+        // The old held message is only dropped once the new send was accepted.
+        const supersede = params.supersedes ? heldMessages.lookup(requestedName, params.supersedes) : undefined;
         const message = withSupersedeNote(params.message ?? original, supersede);
 
-        const reply = await sendOrHold(pi, ctx, requestedName, message, params);
-        if (params.supersedes && supersede) {
+        const reply = await sendOrHold(pi, ctx, requestedName, message, {
+          ...params,
+          ...(supersede?.outcome === "dropped" ? { skipHeldId: params.supersedes } : {}),
+        });
+        if (params.supersedes && supersede && reply.details.error === undefined) {
+          heldMessages.supersede(requestedName, params.supersedes);
           reply.details.supersedes = { id: params.supersedes, outcome: supersede.outcome };
           reply.content = [{ type: "text", text: `${reply.content[0]?.text ?? ""}\n${describeSupersede(params.supersedes, supersede.outcome)}` }];
         }

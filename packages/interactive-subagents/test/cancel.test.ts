@@ -7,7 +7,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { harness, waitFor } from "./harness.ts";
-import { createMessageQueue } from "../pi-extension/subagents/message-queue.ts";
+import { createMessageQueue, MAX_QUEUED_PER_SUBAGENT } from "../pi-extension/subagents/message-queue.ts";
 
 describe("message queue: supersede", () => {
   it("drops a held message and keeps the others", () => {
@@ -32,6 +32,14 @@ describe("message queue: supersede", () => {
     const id = queue.recordDelivered("x", "t");
     assert.equal(queue.supersede("x", "m999").outcome, "unknown");
     assert.equal(queue.supersede("y", id).outcome, "unknown");
+  });
+
+  it("lookup reports the outcome without changing anything", () => {
+    const queue = createMessageQueue();
+    const held = queue.enqueue("x", "held") as string;
+    assert.deepEqual(queue.lookup("x", held), { outcome: "dropped" });
+    assert.equal(queue.peek("x").length, 1, "still held");
+    assert.equal(queue.lookup("x", "m999").outcome, "unknown");
   });
 
   it("discard throws the held messages away", () => {
@@ -132,6 +140,46 @@ describe("cancel and supersedes on the rpc backend", () => {
     assert.match(content, /use postgres/, "the first message was not withdrawn");
     assert.match(content, /replaces my earlier message "use postgres"/);
     assert.match(content, /use sqlite/);
+  });
+
+  it("a refused send keeps the message it was meant to replace", async () => {
+    await h.spawn("editor-3", "first job");
+    await waitFor(() => results("editor-3")[0], "first result");
+    const ids: string[] = [];
+    for (let i = 0; i < MAX_QUEUED_PER_SUBAGENT; i++) {
+      const held = await h.run("subagent_message", { name: "editor-3", message: `note ${i}`, noWake: true });
+      ids.push(held.details.messageId);
+    }
+    const refused = await h.run("subagent_message", { name: "editor-3", message: "replacement", noWake: true, supersedes: ids[0] });
+    assert.ok(refused.details.error, "the send was refused");
+    assert.equal(refused.details.supersedes, undefined, "nothing was superseded");
+    assert.equal(h.api().heldMessages.peek("editor-3").length, MAX_QUEUED_PER_SUBAGENT);
+    assert.ok(h.api().heldMessages.peek("editor-3").some((m: { id: string }) => m.id === ids[0]), "the old message is still held");
+  });
+
+  it("cancel before the abort controller exists does not claim to be cancelling", async () => {
+    const fake = { id: "fake-run", name: "ghost-run", task: "t", startTime: Date.now(), sessionFile: "/x", interactive: false, rpc: {} };
+    h.api().runningSubagents.set("fake-run", fake);
+    try {
+      const reply = await h.run("subagent_message", { name: "ghost-run", cancel: true });
+      assert.notEqual(reply.details.status, "cancelling");
+      assert.ok(reply.details.error, "reported as an error");
+      assert.match(reply.content[0].text, /still starting|try again/i);
+    } finally {
+      h.api().runningSubagents.delete("fake-run");
+    }
+  });
+
+  it("a message sent to a child that is being cancelled is refused with a visible notice", async () => {
+    await h.spawn("doomed", "SLOW work");
+    await waitFor(() => prompts(h.childLog).some((p) => /SLOW work/.test(p)), "prompt");
+    const cancel = await h.run("subagent_message", { name: "doomed", cancel: true });
+    assert.equal(cancel.details.status, "cancelling");
+    const late = await h.run("subagent_message", { name: "doomed", message: "too late" });
+    assert.ok(late.details.error, "not reported as queued");
+    assert.match(late.content[0].text, /being cancelled/);
+    assert.ok(!prompts(h.childLog).some((p) => /too late/.test(p)), "nothing reached the child");
+    await waitFor(() => results("doomed")[0], "cancelled result");
   });
 
   it("an unknown id to supersede is reported and the message still goes out", async () => {
