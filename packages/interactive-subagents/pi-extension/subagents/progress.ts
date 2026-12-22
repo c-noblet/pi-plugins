@@ -16,6 +16,10 @@ export const PROGRESS_TOOL = "report_progress";
 export const PROGRESS_MAX_CHARS = 500;
 /** How long the widget shows the latest progress line under a row. */
 export const PROGRESS_LINE_TTL_MS = 60_000;
+/** The widget's progress line is never cut below this many characters. */
+export const PROGRESS_LINE_MIN_CHARS = 10;
+/** Columns the widget's progress line leaves for the border and its arrow. */
+export const PROGRESS_LINE_GUTTER_CHARS = 10;
 
 /** The coordinator steers at most one progress note per child in this interval; a burst is coalesced to its latest. */
 export const PROGRESS_STEER_INTERVAL_MS = 2000;

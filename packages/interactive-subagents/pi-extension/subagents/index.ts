@@ -35,7 +35,7 @@ import {
 } from "./rpc.ts";
 import { resolveToolExposure } from "./tool-exposure.ts";
 import { MAX_QUEUED_CHARS_PER_SUBAGENT, MAX_QUEUED_PER_SUBAGENT, createMessageQueue, withQueuedMessages, type SupersedeOutcome } from "./message-queue.ts";
-import { PROGRESS_LINE_TTL_MS, PROGRESS_STEER_INTERVAL_MS, PROGRESS_TOOL, createProgressCoalescer, encodeProgress, labelProgress, parseProgressFrame } from "./progress.ts";
+import { PROGRESS_LINE_GUTTER_CHARS, PROGRESS_LINE_MIN_CHARS, PROGRESS_LINE_TTL_MS, PROGRESS_STEER_INTERVAL_MS, PROGRESS_TOOL, createProgressCoalescer, encodeProgress, labelProgress, parseProgressFrame } from "./progress.ts";
 import {
   countSessionEntryLines,
   findLastAssistantMessage,
@@ -120,28 +120,30 @@ const SUBAGENTS_DIR = dirname(fileURLToPath(import.meta.url));
 // Survive /reload: clear timers and abort poll loops from the previous module load.
 // /reload re-imports this file, giving fresh module-level state, but closures from
 // the old module keep running. See https://github.com/HazAT/pi-interactive-subagents/issues/5
+/** Process-wide slots shared across module reloads and with sibling modules, keyed by Symbol.for(...) or name. */
+const processGlobals = globalThis as unknown as Record<string | symbol, unknown>;
 const WIDGET_INTERVAL_KEY = Symbol.for("pi-subagents/widget-interval");
 const STATUS_INTERVAL_KEY = Symbol.for("pi-subagents/status-interval");
 const POLL_ABORT_KEY = Symbol.for("pi-subagents/poll-abort-controller");
 
 {
-  const prevInterval = (globalThis as any)[WIDGET_INTERVAL_KEY];
+  const prevInterval = processGlobals[WIDGET_INTERVAL_KEY] as ReturnType<typeof setInterval> | null | undefined;
   if (prevInterval) {
     clearInterval(prevInterval);
-    (globalThis as any)[WIDGET_INTERVAL_KEY] = null;
+    processGlobals[WIDGET_INTERVAL_KEY] = null;
   }
-  const prevStatusInterval = (globalThis as any)[STATUS_INTERVAL_KEY];
+  const prevStatusInterval = processGlobals[STATUS_INTERVAL_KEY] as ReturnType<typeof setInterval> | null | undefined;
   if (prevStatusInterval) {
     clearInterval(prevStatusInterval);
-    (globalThis as any)[STATUS_INTERVAL_KEY] = null;
+    processGlobals[STATUS_INTERVAL_KEY] = null;
   }
-  const prevAbort = (globalThis as any)[POLL_ABORT_KEY] as AbortController | undefined;
+  const prevAbort = processGlobals[POLL_ABORT_KEY] as AbortController | undefined;
   if (prevAbort) prevAbort.abort();
-  (globalThis as any)[POLL_ABORT_KEY] = new AbortController();
+  processGlobals[POLL_ABORT_KEY] = new AbortController();
 }
 
 function getModuleAbortSignal(): AbortSignal {
-  return ((globalThis as any)[POLL_ABORT_KEY] as AbortController).signal;
+  return (processGlobals[POLL_ABORT_KEY] as AbortController).signal;
 }
 
 /** Thinking levels accepted by pi's `--thinking` flag and `model:level` suffix. */
@@ -460,7 +462,7 @@ function readDefaultProviderId(agentDir: string): string | undefined {
 // Expose registration on a process-global so project-local extensions loaded
 // via jiti (separate module instances) can reach this shared map. Set at module
 // load so it's available before any `session_start` listener runs.
-(globalThis as any).__pi_interactive_subagents = {
+processGlobals.__pi_interactive_subagents = {
   registerToolExtension,
   registerProviderExtension,
 };
@@ -932,7 +934,7 @@ const runningSubagents = new Map<string, RunningSubagent>();
 // report back. Expose a live count through a process-global symbol that both
 // modules share. (subagent-done.ts reads it; if absent it assumes zero.)
 const RUNNING_CHILDREN_COUNT_KEY = Symbol.for("pi-subagents/running-children-count");
-(globalThis as any)[RUNNING_CHILDREN_COUNT_KEY] = () => runningSubagents.size;
+processGlobals[RUNNING_CHILDREN_COUNT_KEY] = () => runningSubagents.size;
 
 // ── Widget management ──
 
@@ -1061,7 +1063,7 @@ function renderSubagentWidgetLines(agents: RunningSubagent[], width: number, pee
     lines.push(borderLine(left, right, width));
 
     if (agent.progress && now - agent.progress.at < PROGRESS_LINE_TTL_MS) {
-      lines.push(borderLine(`   ↳ ${oneLine(agent.progress.message, Math.max(10, width - 10))}`, "", width));
+      lines.push(borderLine(`   ↳ ${oneLine(agent.progress.message, Math.max(PROGRESS_LINE_MIN_CHARS, width - PROGRESS_LINE_GUTTER_CHARS))}`, "", width));
     }
 
     if (peek && expanded) {
@@ -1220,7 +1222,7 @@ function updateWidget() {
     if (widgetInterval) {
       clearInterval(widgetInterval);
       widgetInterval = null;
-      (globalThis as any)[WIDGET_INTERVAL_KEY] = null;
+      processGlobals[WIDGET_INTERVAL_KEY] = null;
     }
     return;
   }
@@ -1475,7 +1477,7 @@ function startStatusRefresh(pi: ExtensionAPI) {
       if (statusInterval) {
         clearInterval(statusInterval);
         statusInterval = null;
-        (globalThis as any)[STATUS_INTERVAL_KEY] = null;
+        processGlobals[STATUS_INTERVAL_KEY] = null;
       }
       return;
     }
@@ -1517,7 +1519,7 @@ function startStatusRefresh(pi: ExtensionAPI) {
     }
   }, 1000);
 
-  (globalThis as any)[STATUS_INTERVAL_KEY] = statusInterval;
+  processGlobals[STATUS_INTERVAL_KEY] = statusInterval;
 }
 
 // Resuming a finished session is always autonomous: the relaunched agent runs
@@ -1586,7 +1588,7 @@ function startWidgetRefresh() {
     updateWidget();
     checkStale(STALE_WIDGET_INTERVAL_MS);
   }, 1000);
-  (globalThis as any)[WIDGET_INTERVAL_KEY] = widgetInterval;
+  processGlobals[WIDGET_INTERVAL_KEY] = widgetInterval;
 }
 
 /**
@@ -2028,7 +2030,9 @@ function withRpcControlTools(loadout: SubagentLoadout): SubagentLoadout {
   if (!loadout.toolAllowlist) return loadout;
   const tools = loadout.toolAllowlist.split(",").filter(Boolean);
   if (!loadout.noAsk && !tools.includes(ASK_TOOL)) tools.push(ASK_TOOL);
-  if (!tools.includes(PROGRESS_TOOL)) tools.push(PROGRESS_TOOL);
+  if (!tools.includes(PROGRESS_TOOL)) {
+    tools.push(PROGRESS_TOOL);
+  }
   return { ...loadout, toolAllowlist: tools.join(",") };
 }
 
@@ -2172,7 +2176,9 @@ function startRpcChild(params: {
       if (peekState.expanded.has(params.id)) schedulePeekRedraw();
       if (frame.type === "agent_settled" && !child.hasBusyChildren()) clearRunInputs(params.id);
       const progress = parseProgressFrame(frame);
-      if (progress !== undefined) handleProgress(params.id, params.name, progress);
+      if (progress !== undefined) {
+        handleProgress(params.id, params.name, progress);
+      }
     },
   });
   void child.send({ type: "get_state" }).then(
@@ -2310,7 +2316,9 @@ async function resumeSubagentSession(
     ctx.sessionManager.getSessionId(),
   );
   const entry = resolveNameInRegistry(parentArtifactDir, requestedName);
-  if (!entry) return unknownSubagentReply(requestedName, parentArtifactDir);
+  if (!entry) {
+    return unknownSubagentReply(requestedName, parentArtifactDir);
+  }
 
   const sessionPath = entry.sessionFile;
   if (!sessionPath || !existsSync(sessionPath)) {
@@ -2589,8 +2597,12 @@ function isKnownSubagent(
   name: string,
   ctx: { sessionManager: { getSessionDir(): string; getSessionId(): string } },
 ): boolean {
-  if (Array.from(runningSubagents.values()).some((r) => r.name === name)) return true;
-  if (idleRpcChildren.has(name)) return true;
+  if (Array.from(runningSubagents.values()).some((r) => r.name === name)) {
+    return true;
+  }
+  if (idleRpcChildren.has(name)) {
+    return true;
+  }
   const artifactDir = getArtifactDir(ctx.sessionManager.getSessionDir(), ctx.sessionManager.getSessionId());
   return resolveNameInRegistry(artifactDir, name) !== null;
 }
@@ -2635,7 +2647,9 @@ function holdMessage(name: string, message: string): ToolReply {
 
 /** What the child reads when the message it may already have seen is replaced. */
 function withSupersedeNote(message: string, supersede: { outcome: SupersedeOutcome; text?: string } | undefined): string {
-  if (supersede?.outcome !== "cancellation_requested") return message;
+  if (supersede?.outcome !== "cancellation_requested") {
+    return message;
+  }
   const snippet = oneLine(supersede.text ?? "", SUPERSEDE_SNIPPET_CHARS);
   return `[This message replaces my earlier message "${snippet}". If you already acted on it, treat this one as the correction.]\n${message}`;
 }
@@ -2648,7 +2662,9 @@ const SUPERSEDES_HELP = "`supersedes: <messageId>` replaces an earlier message t
 
 /** The sentence the coordinator reads about what `supersedes` did. */
 function describeSupersede(id: string, outcome: SupersedeOutcome): string {
-  if (outcome === "dropped") return `Message ${id} was still held: it is dropped and will not be delivered.`;
+  if (outcome === "dropped") {
+    return `Message ${id} was still held: it is dropped and will not be delivered.`;
+  }
   if (outcome === "cancellation_requested") {
     return `cancellation_requested: message ${id} had already been delivered to the subagent and cannot be taken back. The new message tells it that it replaces the earlier one.`;
   }
@@ -2691,7 +2707,9 @@ async function sendOrHold(
       return deliverToRunningRpc(runningMatch, runningMatch.rpc, text, params.mode ?? "steer");
     }
     const idle = takeIdleChild(name);
-    if (idle) return continueIdleChild(pi, idle, text);
+    if (idle) {
+      return continueIdleChild(pi, idle, text);
+    }
 
     // Cold resume of a finished session by name.
     return resumeSubagentSession(pi, ctx, name, text);
@@ -2905,9 +2923,9 @@ export default function subagentsExtension(pi: ExtensionAPI) {
     // aborts the shared module poll-abort controller; install a fresh one so
     // subagents spawned in this session aren't watched against a dead signal.
     // See https://github.com/HazAT/pi-interactive-subagents/issues/5
-    const prevAbort = (globalThis as any)[POLL_ABORT_KEY] as AbortController | undefined;
+    const prevAbort = processGlobals[POLL_ABORT_KEY] as AbortController | undefined;
     if (!prevAbort || prevAbort.signal.aborted) {
-      (globalThis as any)[POLL_ABORT_KEY] = new AbortController();
+      processGlobals[POLL_ABORT_KEY] = new AbortController();
     }
 
     // A crashed parent can leave `pi --mode rpc` children behind (they normally
@@ -2934,14 +2952,14 @@ export default function subagentsExtension(pi: ExtensionAPI) {
     if (widgetInterval) {
       clearInterval(widgetInterval);
       widgetInterval = null;
-      (globalThis as any)[WIDGET_INTERVAL_KEY] = null;
+      processGlobals[WIDGET_INTERVAL_KEY] = null;
     }
     if (statusInterval) {
       clearInterval(statusInterval);
       statusInterval = null;
-      (globalThis as any)[STATUS_INTERVAL_KEY] = null;
+      processGlobals[STATUS_INTERVAL_KEY] = null;
     }
-    const moduleAbort = (globalThis as any)[POLL_ABORT_KEY] as AbortController | undefined;
+    const moduleAbort = processGlobals[POLL_ABORT_KEY] as AbortController | undefined;
     if (moduleAbort) moduleAbort.abort();
     const stopping: Promise<void>[] = [];
     for (const [_id, agent] of runningSubagents) {
@@ -3411,7 +3429,9 @@ export default function subagentsExtension(pi: ExtensionAPI) {
           return { content: [{ type: "text" as const, text: err }], details: { error: err } };
         }
 
-        if (params.cancel) return cancelSubagent(requestedName, params, ctx);
+        if (params.cancel) {
+          return cancelSubagent(requestedName, params, ctx);
+        }
 
         const original = params.message?.trim();
         if (!original) {
@@ -3680,7 +3700,9 @@ export default function subagentsExtension(pi: ExtensionAPI) {
   // ── subagent_progress message renderer ──
   pi.registerMessageRenderer("subagent_progress", (message, _options, theme) => {
     const details = message.details as { name?: string; message?: string } | undefined;
-    if (!details?.message) return undefined;
+    if (!details?.message) {
+      return undefined;
+    }
     return {
       invalidate() {},
       render(width: number): string[] {

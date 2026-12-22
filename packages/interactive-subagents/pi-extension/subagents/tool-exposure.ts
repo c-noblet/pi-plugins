@@ -25,6 +25,12 @@ export function resolveToolExposure(
   env: Record<string, string | undefined> = process.env,
   configPath: string = CONFIG_PATH,
 ): ToolExposure {
-  if (env.PI_SUBAGENT_NAME) return "direct";
-  return parseExposure(env[TOOL_EXPOSURE_ENV_VAR]?.trim()) ?? parseExposure(readConfigValue(configPath, "toolExposure")) ?? "direct";
+  if (env.PI_SUBAGENT_NAME) {
+    return "direct";
+  }
+  return (
+    parseExposure(env[TOOL_EXPOSURE_ENV_VAR]?.trim()) ??
+    parseExposure(readConfigValue(configPath, "toolExposure")) ??
+    "direct"
+  );
 }

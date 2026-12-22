@@ -65,7 +65,9 @@ export function createMessageQueue(): MessageQueue {
     delivered.set(id, { name, text });
     if (delivered.size > MAX_REMEMBERED) {
       const oldest = delivered.keys().next().value;
-      if (oldest !== undefined) delivered.delete(oldest);
+      if (oldest !== undefined) {
+        delivered.delete(oldest);
+      }
     }
   }
 
@@ -144,7 +146,9 @@ export function createMessageQueue(): MessageQueue {
 
 /** The text a subagent receives: held messages first (numbered, oldest first), then the new one. */
 export function withQueuedMessages(queued: QueuedMessage[], message: string): string {
-  if (queued.length === 0) return message;
+  if (queued.length === 0) {
+    return message;
+  }
   const held = queued.map((entry, index) => `[held message ${index + 1} of ${queued.length}] ${entry.text}`);
   return `${held.join("\n\n")}\n\n${message}`;
 }
