@@ -6,12 +6,19 @@
  * delivered in front of the next message that does start or continue a run
  * (a plain `subagent_message` to an idle process or a cold resume).
  *
- * Limits: the queue is lost when this pi session ends, and it is capped per
- * subagent so a loop cannot grow it without bound.
+ * Limits: the queue is lost when this pi session ends (it is cleared at
+ * shutdown), and it is capped per subagent (count and size) and in the number
+ * of subagents so a loop cannot grow it without bound.
  */
 
 /** Most messages held for one subagent. */
 export const MAX_QUEUED_PER_SUBAGENT = 20;
+
+/** Most characters held for one subagent, all its messages together. */
+export const MAX_QUEUED_CHARS_PER_SUBAGENT = 256 * 1024;
+
+/** Most subagent names with held messages at once. */
+export const MAX_HELD_SUBAGENTS = 100;
 
 export interface QueuedMessage {
   id: string;
@@ -28,10 +35,12 @@ export interface QueuedMessage {
 export type SupersedeOutcome = "dropped" | "cancellation_requested" | "unknown";
 
 export interface MessageQueue {
-  /** Hold a message. Returns its id, or undefined when the subagent's queue is full. */
+  /** Hold a message. Returns its id, or undefined when a limit (messages, characters, subagents) is reached. */
   enqueue(name: string, text: string): string | undefined;
   /** Note a message that went straight to the child. Returns its id. */
   recordDelivered(name: string, text: string): string;
+  /** Forget every held message (the pi session ends). */
+  clear(): void;
   /** The held messages for `name`, oldest first, without removing them. */
   peek(name: string): QueuedMessage[];
   /** These held messages (by id) were delivered: they leave the queue and count as delivered. Others stay. Returns how many. */
@@ -63,7 +72,16 @@ export function createMessageQueue(): MessageQueue {
   return {
     enqueue(name, text) {
       const list = held.get(name) ?? [];
-      if (list.length >= MAX_QUEUED_PER_SUBAGENT) return undefined;
+      if (list.length >= MAX_QUEUED_PER_SUBAGENT) {
+        return undefined;
+      }
+      if (list.length === 0 && held.size >= MAX_HELD_SUBAGENTS) {
+        return undefined;
+      }
+      const size = list.reduce((total, entry) => total + entry.text.length, text.length);
+      if (size > MAX_QUEUED_CHARS_PER_SUBAGENT) {
+        return undefined;
+      }
       counter += 1;
       const id = `m${counter}`;
       held.set(name, [...list, { id, text }]);
@@ -74,6 +92,10 @@ export function createMessageQueue(): MessageQueue {
       const id = `m${counter}`;
       remember(id, name, text);
       return id;
+    },
+    clear() {
+      held.clear();
+      delivered.clear();
     },
     peek: (name) => held.get(name) ?? [],
     release(name, ids) {

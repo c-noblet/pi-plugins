@@ -6,7 +6,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { harness, waitFor } from "./harness.ts";
-import { createMessageQueue, withQueuedMessages, MAX_QUEUED_PER_SUBAGENT } from "../pi-extension/subagents/message-queue.ts";
+import { createMessageQueue, withQueuedMessages, MAX_QUEUED_PER_SUBAGENT, MAX_QUEUED_CHARS_PER_SUBAGENT, MAX_HELD_SUBAGENTS } from "../pi-extension/subagents/message-queue.ts";
 
 describe("message queue", () => {
   it("holds messages per name, oldest first, until cleared", () => {
@@ -35,6 +35,25 @@ describe("message queue", () => {
     const queue = createMessageQueue();
     for (let i = 0; i < MAX_QUEUED_PER_SUBAGENT; i++) assert.ok(queue.enqueue("x", `m${i}`));
     assert.equal(queue.enqueue("x", "one too many"), undefined);
+  });
+
+  it("refuses a message that would push one subagent past the size cap", () => {
+    const queue = createMessageQueue();
+    assert.ok(queue.enqueue("x", "a".repeat(MAX_QUEUED_CHARS_PER_SUBAGENT - 10)));
+    assert.equal(queue.enqueue("x", "b".repeat(100)), undefined);
+    assert.ok(queue.enqueue("y", "small"), "another subagent is unaffected");
+  });
+
+  it("refuses a new name past the cap on names, and clear empties everything", () => {
+    const queue = createMessageQueue();
+    for (let i = 0; i < MAX_HELD_SUBAGENTS; i++) {
+      assert.ok(queue.enqueue(`n${i}`, "t"));
+    }
+    assert.equal(queue.enqueue("one-more", "t"), undefined);
+    assert.ok(queue.enqueue("n0", "second for a known name"));
+    queue.clear();
+    assert.deepEqual(queue.peek("n0"), []);
+    assert.ok(queue.enqueue("one-more", "t"));
   });
 
   it("puts held messages in front of the new one, and leaves a lone message untouched", () => {

@@ -6,7 +6,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { harness, waitFor } from "./harness.ts";
-import { PROGRESS_MAX_CHARS, encodeProgress, labelProgress, parseProgressFrame } from "../pi-extension/subagents/progress.ts";
+import { PROGRESS_MAX_CHARS, createProgressCoalescer, encodeProgress, labelProgress, parseProgressFrame } from "../pi-extension/subagents/progress.ts";
 
 
 const statusFrame = (statusText: string) => ({ type: "extension_ui_request", method: "setStatus", statusKey: "subagent-progress", statusText });
@@ -18,6 +18,16 @@ describe("progress encoding", () => {
 
   it("cuts a long message", () => {
     const message = parseProgressFrame(statusFrame(encodeProgress("x".repeat(PROGRESS_MAX_CHARS * 2))));
+    assert.equal(message?.length, PROGRESS_MAX_CHARS);
+  });
+
+  it("strips terminal escapes and control characters on the parent side", () => {
+    const hostile = "a\x1b[31mred\x1b[0m \x1b]0;owned\x07b\x1b]52;c;ZGF0YQ==\x1b\\c\x00\x08d\x9be";
+    assert.equal(parseProgressFrame(statusFrame(JSON.stringify({ n: 1, message: hostile }))), "ared bcde");
+  });
+
+  it("caps the length even when the child skipped encodeProgress", () => {
+    const message = parseProgressFrame(statusFrame(JSON.stringify({ message: "y".repeat(100_000) })));
     assert.equal(message?.length, PROGRESS_MAX_CHARS);
   });
 
@@ -34,6 +44,31 @@ describe("progress encoding", () => {
 
   it("labels a forwarded update with the child's name", () => {
     assert.equal(labelProgress("planner", "step 2"), "planner: step 2");
+  });
+});
+
+describe("progress coalescing", () => {
+  it("emits the first update at once and only the latest of a burst afterwards", async () => {
+    const seen: string[] = [];
+    const coalescer = createProgressCoalescer(80, (_key, message) => seen.push(message));
+    for (const m of ["one", "two", "three", "four"]) {
+      coalescer.push("run", m);
+    }
+    assert.deepEqual(seen, ["one"]);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.deepEqual(seen, ["one", "four"]);
+    coalescer.push("other", "separate child");
+    assert.deepEqual(seen.at(-1), "separate child");
+  });
+
+  it("clear drops a pending update", async () => {
+    const seen: string[] = [];
+    const coalescer = createProgressCoalescer(50, (_key, message) => seen.push(message));
+    coalescer.push("run", "a");
+    coalescer.push("run", "b");
+    coalescer.clear();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    assert.deepEqual(seen, ["a"]);
   });
 });
 
@@ -72,6 +107,8 @@ describe("a coordinator receiving progress", () => {
     const note = await waitFor(() => h.sent.find((m) => m.message.customType === "subagent_progress"), "progress notification");
     assert.match(note.message.content, /worker-a/);
     assert.match(note.message.content, /halfway there/);
+    assert.match(note.message.content, /untrusted/i, "labelled as child text");
+    assert.match(note.message.content, /: "halfway there"$/, "the child's words are quoted");
     assert.equal(note.options.triggerTurn, false);
     assert.equal(note.options.deliverAs, "steer");
 
